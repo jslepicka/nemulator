@@ -186,11 +186,13 @@ c_font::c_font(int height, const char *face, int weight)
     GetTextMetricsA(dc, &metrics);
     line_height = metrics.tmHeight;
     ascent = metrics.tmAscent;
+    internal_leading = metrics.tmInternalLeading;
 
     //several glyphs to a page, even for a font as tall as the letter shown while fast scrolling, where the page
     //has to be at least large enough for one
-    page_size = std::clamp((int)std::bit_ceil((unsigned)(std::max)(height, 1) * 4), 256, 2048);
-    page_size = (std::max)(page_size, (int)std::bit_ceil((unsigned)(std::max)(height, 1) * 2));
+    int pixel_height = (std::max)(line_height, 1);
+    page_size = std::clamp((int)std::bit_ceil((unsigned)pixel_height * 4), 256, 2048);
+    page_size = (std::max)(page_size, (int)std::bit_ceil((unsigned)pixel_height * 2));
 }
 
 c_font::~c_font()

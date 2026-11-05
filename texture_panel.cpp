@@ -1,5 +1,6 @@
 module;
 #include <string>
+#include <algorithm>
 #include "d3d11.h"
 #include <DirectXMath.h>
 #include "transform_vs.fxo.h"
@@ -10,6 +11,7 @@ module;
 
 module texture_panel;
 import interpolate;
+import ui;
 using namespace interpolate;
 
 
@@ -100,8 +102,6 @@ c_texture_panel::c_texture_panel(int rows, int columns)
 
     this->rows = rows;
     this->columns = columns;
-
-    dim = false;
 
     memset(valid_chars, 0, sizeof(valid_chars));
 
@@ -507,16 +507,20 @@ void c_texture_panel::Draw()
     case STATE_SCROLLING:
     case STATE_MENU:
     case STATE_ZOOMING:
+        //the selected tile goes last, over its glow, which is drawn over the other tiles
+        constants.scanlines = FALSE;
         for (int i = first_item; i < last_item; ++i) {
-            c_item_container *p = item_containers[i];
-            constants.scanlines = FALSE;
-            if (in_focus && i == selected_item) {
-                constants.border_color = p->item->Selectable() ? border_color : invalid_border_color;
-                DrawItem(p, state != STATE_ZOOMING, p->pos.x, p->pos.y, p->pos.z, 1.0f);
-            }
-            else {
+            if (!(in_focus && i == selected_item)) {
+                c_item_container *p = item_containers[i];
                 DrawItem(p, 0, p->pos.x, p->pos.y, p->pos.z, .45f);
             }
+        }
+        if (in_focus && selected_item >= first_item && selected_item < last_item) {
+            c_item_container *p = item_containers[selected_item];
+            constants.border_color = p->item->Selectable() ? border_color : invalid_border_color;
+            if (state != STATE_ZOOMING)
+                draw_glow(p);
+            DrawItem(p, state != STATE_ZOOMING, p->pos.x, p->pos.y, p->pos.z, 1.0f);
         }
         break;
     case STATE_ZOOMED:
@@ -539,10 +543,6 @@ void c_texture_panel::DrawItem(c_item_container *item, int draw_border, float x,
     
     d3dContext->IASetVertexBuffers(0, 1, &b, &stride, &offset);
     d3dContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-
-    if (dim) {
-        c *= .09f;
-    }
 
     constants.color = c;
 
@@ -574,6 +574,37 @@ void c_texture_panel::DrawItem(c_item_container *item, int draw_border, float x,
         border_pass.apply();
         d3dContext->Draw(4, 0);
     }
+}
+
+//a soft rectangle around the tile in the border's color, pulsing with it.  it comes in as the tile pops out,
+//and goes as it goes back
+void c_texture_panel::draw_glow(c_item_container *item)
+{
+    double popped = 0.0;
+    if (item->selecting) {
+        double mu = std::clamp(item->selectTimer / item->selectDuration, 0.0, 1.0);
+        popped = item->select_dir == c_item_container::DIR_SELECTING ? mu : 1.0 - mu;
+    }
+    else if (item->selected)
+        popped = 1.0;
+    if (popped <= 0.0)
+        return;
+
+    D3D11_VIEWPORT vp;
+    UINT num_vp = 1;
+    d3dContext->RSGetViewports(&num_vp, &vp);
+    auto project = [&vp](float px, float py, float pz) {
+        return DirectX::XMVector3Project(DirectX::XMVectorSet(px, py, pz, 1.0f), vp.TopLeftX, vp.TopLeftY, vp.Width,
+                                         vp.Height, vp.MinDepth, vp.MaxDepth, DirectX::XMLoadFloat4x4(&matrixProj),
+                                         DirectX::XMLoadFloat4x4(&matrixView), DirectX::XMMatrixIdentity());
+    };
+    DirectX::XMVECTOR top_left = project(item->pos.x - 4.0f / 3.0f, item->pos.y + 1.0f, item->pos.z);
+    DirectX::XMVECTOR bottom_right = project(item->pos.x + 4.0f / 3.0f, item->pos.y - 1.0f, item->pos.z);
+
+    s_vec3 &border = constants.border_color;
+    s_color color = {border.x, border.y, border.z, (float)(popped * glow_alpha)};
+    ui::draw_rect(DirectX::XMVectorGetX(top_left), DirectX::XMVectorGetY(top_left), DirectX::XMVectorGetX(bottom_right),
+                  DirectX::XMVectorGetY(bottom_right), 0.0, color, ui::px(glow_softness));
 }
 
 int c_texture_panel::NextRow(bool adjusting)

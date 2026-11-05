@@ -54,7 +54,6 @@ public:
     static constexpr float tile_height = (1.0) * 2.0 + (tile_spacing * 2.0);
     static constexpr float tile_width = (4.0 / 3.0) * 2.0 + (tile_spacing * 2.0);
     int state;
-    bool dim;
     bool selectable;
     bool in_focus; //is this panel selected/does it have focus?
     int *get_valid_chars();
@@ -103,6 +102,11 @@ private:
     //int prevSelectedItem; //index to the previously selected item
 
     void DrawItem(c_item_container *item, int draw_border, float x, float y, float z, float c = 1.0f);
+
+    //the selected tile glows faintly in its border's color
+    void draw_glow(c_item_container *item);
+    static constexpr double glow_softness = 20.0; //design pixels (see ui::px) the glow fades over
+    static constexpr double glow_alpha = .1;
 
     float scrollOffset;
     bool scroll_changed_page;

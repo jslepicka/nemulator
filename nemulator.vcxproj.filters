@@ -313,6 +313,8 @@
     <ClCompile Include="font.cpp" />
     <ClCompile Include="shader_pass.ixx" />
     <ClCompile Include="shader_pass.cpp" />
+    <ClCompile Include="ui.ixx" />
+    <ClCompile Include="ui.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="menu.cpp" />
     <ClCompile Include="nemulator.cpp" />
@@ -506,6 +508,7 @@
     <FxCompile Include="shape_vs.hlsl" />
     <FxCompile Include="shape_triangle_ps.hlsl" />
     <FxCompile Include="shape_disk_ps.hlsl" />
+    <FxCompile Include="shape_rect_ps.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="nemulator.rc">

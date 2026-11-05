@@ -48,6 +48,9 @@ c_nemulator::c_nemulator()
     font1 = 0;
     font2 = 0;
     font3 = 0;
+    key_font = 0;
+    splash_font = 0;
+    wall_rows = 0;
     max_fps = 60.0;
     for (int i = 0; i < fps_records; i++)
         fps_history[i] = 0.0;
@@ -110,6 +113,8 @@ c_nemulator::~c_nemulator()
     delete font1;
     delete font2;
     delete font3;
+    delete key_font;
+    delete splash_font;
     kill_threads();
     for (auto &game : gameList)
     {
@@ -119,22 +124,31 @@ c_nemulator::~c_nemulator()
 
 void c_nemulator::LoadFonts()
 {
+    //sizes are design pixels (see ui::px)
     struct s_fonts {
         c_font **font;
-        double scale;
-        unsigned int weight = 0;
+        const char *face;
+        double size;
     };
 
     s_fonts fonts[] = {
-        {&font1, .08},
-        {&font2, .04},
-        {&font3, .9, FW_SEMIBOLD}
+        {&font2, ui::text_face, 16.0},
+        {&key_font, ui::text_face, 14.0},
     };
 
     for (auto f : fonts) {
         delete *f.font;
-        *f.font = new c_font((int)(clientHeight * f.scale), "Calibri", f.weight);
+        *f.font = ui::make_font(f.face, f.size);
     }
+
+    //these are sized by the height of their line, as a fraction of the client height.  the title is as
+    //tall as it was before the menus were restyled
+    delete font1;
+    font1 = new c_font((int)(clientHeight * .08), ui::display_face, ui::display_weight);
+    delete font3;
+    font3 = new c_font((int)(clientHeight * .9), ui::display_face, ui::display_weight);
+    delete splash_font;
+    splash_font = new c_font((int)(clientHeight * .08), ui::display_face, ui::display_weight);
 }
 
 void c_nemulator::init(void *params)
@@ -207,6 +221,7 @@ void c_nemulator::Init()
         panel_columns = 3;
     int panel_rows = (int)((panel_columns-1) * c_texture_panel::tile_width / ((double)clientWidth/clientHeight) * .82 / c_texture_panel::tile_height); //not sure where .82 comes from...
 
+    wall_rows = panel_rows;
     mainPanel2 = std::make_unique<c_texture_panel>(panel_rows, panel_columns);
     mainPanel2->x = 0.0f;
     mainPanel2->y = 0.0f;
@@ -216,6 +231,11 @@ void c_nemulator::Init()
     mainPanel2->set_sharpness(sharpness);
     texturePanels[0] = mainPanel2.get();
     mainPanel2->scanlines = config->get_bool("scanlines", default_scanlines);
+
+    //drops down from the top of the menu for jumping to a letter or showing another system
+    qam = new c_qam();
+    qam->set_valid_chars(mainPanel2->get_valid_chars());
+    add_task(qam, NULL);
 
     QueryPerformanceFrequency(&liFreq);
 
@@ -870,8 +890,6 @@ void c_nemulator::handle_button_menu_cancel(s_button_handler_params *params)
 
 void c_nemulator::show_quit_menu(int selected)
 {
-    for (int i = 0; i < num_texture_panels; i++)
-        texturePanels[i]->dim = true;
     c_menu::s_menu_items mi;
 
     const char* m[] = { "Exit nemulator", "Settings", "Suspend computer" };
@@ -889,6 +907,7 @@ void c_nemulator::show_settings_menu(int selected)
     mi.num_items = 4;
     mi.items = (char**)m;
     mi.selected = selected;
+    mi.title = "Settings";
     add_task(new c_menu(), (void*)&mi);
     menu = MENU_SETTINGS;
 }
@@ -896,13 +915,6 @@ void c_nemulator::show_settings_menu(int selected)
 void c_nemulator::show_display_menu()
 {
     display_settings_at_open = {sharpness, mainPanel2->scanlines, D3d11App::is_fullscreen()};
-
-    //in a game, leave it undimmed so changes can be seen as they're made
-    if (settings_in_game)
-    {
-        for (int i = 0; i < num_texture_panels; i++)
-            texturePanels[i]->dim = false;
-    }
 
     c_options_menu::s_params p = {
         .title = "Display",
@@ -936,7 +948,7 @@ void c_nemulator::show_display_menu()
                 .confirm_label = "Press again to reset to defaults",
             },
         },
-        .shadow = settings_in_game,
+        .parent = "Settings",
     };
     add_task(new c_options_menu(), &p);
     menu = MENU_DISPLAY;
@@ -1008,6 +1020,7 @@ void c_nemulator::show_general_menu()
             }
             return "";
         },
+        .parent = "Settings",
     };
     add_task(new c_options_menu(), &p);
     menu = MENU_GENERAL;
@@ -1064,6 +1077,8 @@ void c_nemulator::show_system_menu(int selected)
     mi.num_items = (int)m.size();
     mi.items = (char **)m.data();
     mi.selected = selected;
+    mi.title = "System";
+    mi.parent = "Settings";
     add_task(new c_menu(), (void *)&mi);
     menu = MENU_SYSTEM;
 }
@@ -1075,6 +1090,7 @@ void c_nemulator::show_system_options_menu()
 
     c_options_menu::s_params p = {
         .title = settings.name,
+        .parent = "System",
     };
     if (settings.has_sprite_limit)
     {
@@ -1182,8 +1198,6 @@ void c_nemulator::handle_button_leave_game(s_button_handler_params* params)
 void c_nemulator::show_ingame_menu(int selected_action)
 {
     c_system_container *g = (c_system_container *)texturePanels[selectedPanel]->GetSelected();
-    for (int i = 0; i < num_texture_panels; i++)
-        texturePanels[i]->dim = true;
 
     ingame_menu_actions = {INGAME_RESUME, INGAME_RESET, INGAME_SETTINGS, INGAME_RETURN_TO_MENU};
     if (g->get_system_name() == "Nintendo FDS")
@@ -1313,16 +1327,6 @@ void c_nemulator::ProcessInput(double dt)
 
 void c_nemulator::show_qam()
 {
-    if (qam == NULL)
-    {
-        qam = new c_qam();
-        qam->set_valid_chars(texturePanels[selectedPanel]->get_valid_chars());
-        add_task(qam, NULL);
-
-    }
-    for (int i = 0; i < num_texture_panels; i++)
-        texturePanels[i]->dim = true;
-
     qam->set_char(texturePanels[selectedPanel]->GetSelected()->get_description().c_str()[0]);
     qam->set_systems(system_filters, system_filter);
 
@@ -1336,6 +1340,7 @@ void c_nemulator::set_system_filter(int filter)
     system_filter = filter;
     mainPanel2->clear();
     add_games_to_panel();
+    qam->set_systems(system_filters, system_filter);
 }
 
 void c_nemulator::add_games_to_panel()
@@ -1458,11 +1463,6 @@ int c_nemulator::update(double dt, int child_result, void *params)
             {
                 menu = 0;
             }
-            if (menu == 0)
-            {
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
-            }
             break;
         case MENU_QUIT:
             if (child_result == c_task::TASK_RESULT_RETURN)
@@ -1493,17 +1493,11 @@ int c_nemulator::update(double dt, int child_result, void *params)
                     break;
                 }
                 if (menu == MENU_QUIT)
-                {
                     menu = 0;
-                    for (int i = 0; i < num_texture_panels; i++)
-                        texturePanels[i]->dim = false;
-                }
             }
             else if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 menu = 0;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
             }
             break;
         case MENU_SETTINGS:
@@ -1552,9 +1546,7 @@ int c_nemulator::update(double dt, int child_result, void *params)
             if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 save_display_settings();
-                //back to the settings menu, dimming the game again if it was left undimmed
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = true;
+                //back to the settings menu
                 show_settings_menu(2); //display
             }
             break;
@@ -1599,14 +1591,10 @@ int c_nemulator::update(double dt, int child_result, void *params)
                     break;
                 }
                 menu = 0;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
             } 
             else if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 menu = 0;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
             }
             break;
         case MENU_INGAME:
@@ -1638,16 +1626,12 @@ int c_nemulator::update(double dt, int child_result, void *params)
                     handle_button_switch_disk(nullptr);
                     break;
                 }
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
                 paused = false;
                 menu = 0;
             }
             else if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 paused = false;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
                 menu = 0;
             }
             break;
@@ -1782,6 +1766,19 @@ void c_nemulator::UpdateScene(double dt)
 
     update_title_scroll(dt);
 
+    //the quick access menu marks the selected game's letter.  while it's closed, a tab at the top of the menu
+    //shows it's there, and which system is being shown
+    {
+        auto panel = texturePanels[selectedPanel];
+        bool has_games = panel->get_num_items() > 0;
+        if (has_games)
+            qam->set_current_char(panel->GetSelected()->get_description().c_str()[0]);
+        bool show_tab = has_games && !inGame && (menu == 0 || menu == MENU_QAM) &&
+                        (panel->state == c_texture_panel::STATE_MENU || panel->state == c_texture_panel::STATE_SCROLLING);
+        std::string label = system_filter < (int)system_filters.size() ? ui::short_system_name(system_filters[system_filter]) : "";
+        qam->set_tab(show_tab, label);
+    }
+
     static int framesDrawn = 0;
     framesDrawn++;
 
@@ -1880,6 +1877,16 @@ void c_nemulator::DrawText(c_font *font, float x, float y, std::string text, s_c
     d3dContext->OMSetDepthStencilState(state, oldref);
 }
 
+//where the bottom row of games ends on the screen
+int c_nemulator::get_wall_bottom()
+{
+    float bottom = (float)(-(wall_rows - 1) * c_texture_panel::tile_height - 1.0);
+    DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+        DirectX::XMVectorSet(eye_x, bottom, 0.0f, 1.0f), 0.0f, 0.0f, (float)clientWidth, (float)clientHeight, 0.0f,
+        1.0f, DirectX::XMLoadFloat4x4(&matrixProj), DirectX::XMLoadFloat4x4(&matrixView), DirectX::XMMatrixIdentity());
+    return std::clamp((int)DirectX::XMVectorGetY(projected), 0, clientHeight);
+}
+
 void c_nemulator::update_title_scroll(double dt)
 {
     if (inGame || texturePanels[selectedPanel]->get_num_items() == 0)
@@ -1952,7 +1959,7 @@ void c_nemulator::DrawScene()
         ID3D11DepthStencilState *state;
         int oldref;
         d3dContext->OMGetDepthStencilState(&state, (UINT *)&oldref);
-        font1->draw("nemulator", r, DT_CENTER | DT_VCENTER, s_color(1.0f, 1.0f, 1.0f, (float)alpha));
+        splash_font->draw("nemulator", r, DT_CENTER | DT_VCENTER, s_color(1.0f, 1.0f, 1.0f, (float)alpha));
         if (!loaded && preload && rom_count)
         {
             RECT r2 = {0, 0, clientWidth, (long)(clientHeight * 1.95)};
@@ -1974,10 +1981,30 @@ void c_nemulator::DrawScene()
         if ((texturePanels[selectedPanel]->state == c_texture_panel::STATE_MENU || texturePanels[selectedPanel]->state == c_texture_panel::STATE_SCROLLING) &&
             !menu)
         {
-            double dim = mainPanel2->dim ? .25 : 1.0;
-            DrawText(font1, (float)(title_margin - title_scroll_offset / clientWidth), .85f, g->title, s_color((float)(1.0f * dim), 0.0f, 0.0f, 1.0f));
-            DrawText(font2, .0525f, .925f, g->get_system_name(),
-                     s_color((float)(.22f * dim), (float)(.22f * dim), (float)(.22f * dim), 1.0f));
+            const ui::s_palette &p = ui::palette();
+            int wall_bottom = get_wall_bottom();
+            int title_height = font1->get_line_height();
+            int line_height = font2->get_line_height();
+            //centered by what shows: the title's line starts with room for accents above the capitals
+            int title_leading = font1->get_internal_leading();
+            int footer_top =
+                wall_bottom + (clientHeight - wall_bottom - (title_height - title_leading) - line_height) / 2 - title_leading;
+            DrawText(font1, (float)(title_margin - title_scroll_offset / clientWidth), (float)footer_top / clientHeight,
+                     g->title, p.text);
+
+            ID3D11DepthStencilState *depth_state;
+            UINT oldref;
+            d3dContext->OMGetDepthStencilState(&depth_state, &oldref);
+            int left = (int)(clientWidth * title_margin);
+            int right = clientWidth - left;
+            int line_center = footer_top + title_height + line_height / 2;
+            RECT r = {left, line_center - line_height / 2, right, line_center - line_height / 2 + line_height};
+            font2->draw(g->get_system_name().c_str(), r, DT_LEFT | DT_SINGLELINE, p.text_muted);
+            static const std::vector<ui::s_hint> hints = {{"Enter", "Play"}, {"Esc", "Menu"}};
+            int hints_width = ui::measure_hints(key_font, font2, hints);
+            ui::draw_hints(key_font, font2, hints, right - hints_width, line_center);
+            d3dContext->OMSetDepthStencilState(depth_state, oldref);
+            ReleaseCOM(depth_state);
         }
 
         if (!inGame && !menu && (fastscroll || scroll_fade_timer > 0.0))

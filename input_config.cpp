@@ -195,16 +195,13 @@ void c_input_bindings::restore(const std::string &identifier)
 
 c_input_config::~c_input_config()
 {
-    delete title_font;
-    delete font;
-    delete hint_font;
     g_ih->disable_input_detection();
 }
 
 void c_input_config::init(void *params)
 {
     bindings = (c_input_bindings *)params;
-    load_fonts();
+    panel.load_fonts();
     g_ih->enable_input_detection();
 
     for (auto &si : system_registry::get_registry()) {
@@ -264,7 +261,7 @@ void c_input_config::init(void *params)
 
 void c_input_config::resize()
 {
-    load_fonts();
+    panel.load_fonts();
 }
 
 int c_input_config::update(double dt, int child_result, void *params)
@@ -527,117 +524,136 @@ std::string c_input_config::get_joy_name(const s_binding &binding)
     }
 }
 
-void c_input_config::load_fonts()
-{
-    struct s_fonts
-    {
-        c_font **font;
-        double scale;
-    };
-
-    s_fonts fonts[] = {
-        {&title_font, .08},
-        {&font, .05},
-        {&hint_font, .035},
-    };
-
-    for (auto f : fonts) {
-        delete *f.font;
-        *f.font = new c_font((int)(clientHeight * f.scale), "Calibri");
-    }
-}
-
-void c_input_config::draw_text(c_font *f, const std::string &text, double left, double right, double y,
-                               UINT format, s_color color)
-{
-    RECT r = {(LONG)(clientWidth * left), (LONG)(clientHeight * y), (LONG)(clientWidth * right), clientHeight};
-    f->draw(text.c_str(), r, format, color);
-}
-
 void c_input_config::draw()
 {
-    const s_color normal(1.0f, 1.0f, 1.0f, .8f);
-    const s_color highlight(1.0f, 0.0f, 0.0f, .8f);
-    const s_color hint(.46f, .46f, .46f, 1.0f);
-
     ID3D11DepthStencilState *depth_state;
     UINT oldref;
     d3dContext->OMGetDepthStencilState(&depth_state, &oldref);
 
-    std::string hint_text;
     if (state == STATE_SYSTEMS) {
-        draw_text(title_font, "Configure input", 0.0, 1.0, TITLE_Y, DT_CENTER, normal);
-        int end = system_scroll + VISIBLE_ROWS;
-        if (end > (int)systems.size()) {
-            end = (int)systems.size();
-        }
-        for (int i = system_scroll; i < end; i++) {
-            double y = LIST_Y + ROW_HEIGHT * (i - system_scroll);
-            draw_text(font, systems[i].label, 0.0, 1.0, y, DT_CENTER, i == selected_system ? highlight : normal);
-        }
-        hint_text = "Enter: select    Esc: back";
+        draw_systems();
     }
     else {
-        const double name_left = .12;
-        const double keyboard_left = .38;
-        const double joypad_left = .64;
-        const double joypad_right = .92;
-
-        auto &system = systems[selected_system];
-        int reset_row = (int)system.buttons.size();
-        draw_text(title_font, system.label, 0.0, 1.0, TITLE_Y, DT_CENTER, normal);
-        draw_text(hint_font, "Keyboard", keyboard_left, joypad_left, HEADER_Y, DT_CENTER, hint);
-        draw_text(hint_font, "Joypad", joypad_left, joypad_right, HEADER_Y, DT_CENTER, hint);
-
-        int end = button_scroll + VISIBLE_ROWS;
-        if (end > reset_row + 1) {
-            end = reset_row + 1;
-        }
-        for (int i = button_scroll; i < end; i++) {
-            double y = LIST_Y + ROW_HEIGHT * (i - button_scroll);
-            bool row_selected = i == selected_button;
-            if (i == reset_row) {
-                draw_text(font, confirm_reset ? "Press again to reset to defaults" : "Reset to defaults", name_left,
-                          joypad_right, y, DT_CENTER, row_selected ? highlight : normal);
-                continue;
-            }
-            auto &button = system.buttons[i];
-            auto binding = bindings->get(system.identifier, button.button);
-            std::string key_text = get_key_name(binding.key);
-            std::string joy_text = get_joy_name(binding);
-            if (row_selected && state == STATE_LISTEN) {
-                if (column == COLUMN_KEYBOARD) {
-                    key_text = "...";
-                }
-                else {
-                    joy_text = "...";
-                }
-            }
-            draw_text(font, button.label, name_left, keyboard_left, y, DT_LEFT, row_selected ? highlight : normal);
-            draw_text(font, key_text, keyboard_left, joypad_left, y, DT_CENTER,
-                      row_selected && column == COLUMN_KEYBOARD ? highlight : normal);
-            draw_text(font, joy_text, joypad_left, joypad_right, y, DT_CENTER,
-                      row_selected && column == COLUMN_JOYPAD ? highlight : normal);
-        }
-
-        if (state == STATE_LISTEN) {
-            int seconds = (int)std::ceil(listen_timer / 1000.0);
-            hint_text = std::string(column == COLUMN_KEYBOARD ? "Press a key" : "Press a joypad button or direction") +
-                        " for " + system.buttons[selected_button].label + "    Del: clear    Esc: cancel    (" +
-                        std::to_string(seconds) + ")";
-        }
-        else if (selected_button == reset_row) {
-            hint_text = "Enter: reset    Esc: back";
-        }
-        else {
-            hint_text = "Enter: assign    Left/Right: keyboard/joypad    Esc: back";
-        }
+        draw_buttons();
     }
-    if (save_failed) {
-        draw_text(hint_font, "Unable to save to nemulator.ini", 0.0, 1.0, ERROR_Y, DT_CENTER, highlight);
-    }
-    draw_text(hint_font, hint_text, 0.0, 1.0, HINT_Y, DT_CENTER, hint);
 
     d3dContext->OMSetDepthStencilState(depth_state, oldref);
     ReleaseCOM(depth_state);
+}
+
+void c_input_config::draw_systems()
+{
+    const ui::s_palette &p = ui::palette();
+    const UINT format = DT_VCENTER | DT_SINGLELINE;
+    std::string note = save_failed ? "Unable to save to nemulator.ini" : "";
+    int count = (std::min)(VISIBLE_ROWS, (int)systems.size());
+    auto l = panel.layout(SYSTEMS_WIDTH, true, true, count, !note.empty(), ROW_HEIGHT);
+    panel.draw_panel(l, "Settings", "Input");
+
+    for (int row = 0; row < count; row++) {
+        int i = system_scroll + row;
+        bool selected = i == selected_system;
+        panel.draw_row(l, row, selected);
+        RECT r = panel.row_rect(l, row);
+        r.left = l.content_left;
+        r.right = l.content_right;
+        panel.row_font->draw(systems[i].label.c_str(), r, format | DT_LEFT, selected ? p.text : p.row_text);
+    }
+
+    if (!note.empty()) {
+        RECT r = {l.content_left, l.note_top, l.content_right, l.note_top + ui::px(20.0)};
+        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, p.row_arrow);
+    }
+    static const std::vector<ui::s_hint> hints = {{"Enter", "Select"}, {"Esc", "Back"}};
+    panel.draw_hints(l, hints);
+}
+
+void c_input_config::draw_buttons()
+{
+    using ui::px;
+    const ui::s_palette &p = ui::palette();
+    const UINT format = DT_VCENTER | DT_SINGLELINE;
+    auto &system = systems[selected_system];
+    int reset_row = (int)system.buttons.size();
+
+    std::string note;
+    s_color note_color = p.row_arrow;
+    if (state == STATE_LISTEN) {
+        int seconds = (int)std::ceil(listen_timer / 1000.0);
+        note = std::string(column == COLUMN_KEYBOARD ? "Press a key" : "Press a joypad button or direction") +
+               " for " + system.buttons[selected_button].label + " (" + std::to_string(seconds) + ")";
+        note_color = p.text;
+    }
+    else if (save_failed) {
+        note = "Unable to save to nemulator.ini";
+    }
+
+    int count = (std::min)(VISIBLE_ROWS, reset_row + 1);
+    auto l = panel.layout(BUTTONS_WIDTH, true, true, count, !note.empty(), ROW_HEIGHT, HEADINGS_HEIGHT);
+    panel.draw_panel(l, "Input", system.label);
+
+    int width = l.content_right - l.content_left;
+    int keyboard_left = l.content_left + (int)(width * KEYBOARD_LEFT);
+    int joypad_left = l.content_left + (int)(width * JOYPAD_LEFT);
+    int columns[2][2] = {{keyboard_left, joypad_left}, {joypad_left, l.content_right}};
+
+    RECT headings = {0, l.extra_top, 0, l.extra_top + px(HEADINGS_HEIGHT)};
+    const char *heading_labels[2] = {"Keyboard", "Joypad"};
+    for (int c = 0; c < 2; c++) {
+        headings.left = columns[c][0];
+        headings.right = columns[c][1];
+        panel.parent_font->draw(heading_labels[c], headings, DT_TOP | DT_CENTER | DT_SINGLELINE, p.row_value);
+    }
+
+    for (int row = 0; row < count; row++) {
+        int i = button_scroll + row;
+        bool selected = i == selected_button;
+        panel.draw_row(l, row, selected);
+        RECT r = panel.row_rect(l, row);
+        r.left = l.content_left;
+        r.right = l.content_right;
+        s_color label_color = selected ? p.text : p.row_text;
+        if (i == reset_row) {
+            const char *label = confirm_reset ? "Press again to reset to defaults" : "Reset to defaults";
+            panel.row_font->draw(label, r, format | DT_LEFT, label_color);
+            continue;
+        }
+
+        auto &button = system.buttons[i];
+        RECT label_rect = r;
+        label_rect.right = keyboard_left;
+        panel.row_font->draw(button.label.c_str(), label_rect, format | DT_LEFT, label_color);
+
+        auto binding = bindings->get(system.identifier, button.button);
+        std::string texts[2] = {get_key_name(binding.key), get_joy_name(binding)};
+        for (int c = 0; c < 2; c++) {
+            RECT cell = {columns[c][0], r.top, columns[c][1], r.bottom};
+            bool cell_selected = selected && c == column;
+            if (cell_selected && state == STATE_LISTEN) {
+                texts[c] = "...";
+            }
+            if (cell_selected) {
+                //the cell Enter assigns, on the accent color like the quick access menu's cursor
+                int center = (r.top + r.bottom) / 2;
+                int half = px(CELL_HEIGHT) / 2;
+                ui::draw_rect(cell.left + px(CELL_PADDING), center - half, cell.right - px(CELL_PADDING),
+                              center + half, px(CELL_RADIUS), p.accent);
+            }
+            panel.value_font->draw(texts[c].c_str(), cell, format | DT_CENTER,
+                                   cell_selected ? p.on_accent : selected ? p.text : p.row_value);
+        }
+    }
+
+    if (!note.empty()) {
+        RECT r = {l.content_left, l.note_top, l.content_right, l.note_top + px(20.0)};
+        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, note_color);
+    }
+
+    static const std::vector<ui::s_hint> listen_hints = {{"Del", "Clear"}, {"Esc", "Cancel"}};
+    static const std::vector<ui::s_hint> reset_hints = {{"Enter", "Reset"}, {"Esc", "Back"}};
+    static const std::vector<ui::s_hint> button_hints = {
+        {"Enter", "Assign"}, {"Left/Right", "Keyboard/joypad"}, {"Esc", "Back"}};
+    panel.draw_hints(l, state == STATE_LISTEN         ? listen_hints
+                        : selected_button == reset_row ? reset_hints
+                                                       : button_hints);
 }

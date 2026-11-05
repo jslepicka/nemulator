@@ -9,6 +9,8 @@ import font;
 import vec;
 import input_handler;
 import nemulator.buttons;
+import nemulator.menu;
+import ui;
 
 //Button assignments for each system, saved to nemulator.ini.  Buttons without an assignment for a
 //system use the defaults from nemulator.ini, which are never modified.
@@ -95,9 +97,8 @@ export class c_input_config : public c_task
     };
 
     void listen(double dt);
-    void load_fonts();
-    void draw_text(c_font *f, const std::string &text, double left, double right, double y, UINT format,
-                   s_color color);
+    void draw_systems();
+    void draw_buttons();
     static void move_selection(int &selected, int count, int delta, int result);
     static void update_scroll(int &scroll, int selected);
     static int get_display_order(int button);
@@ -106,12 +107,17 @@ export class c_input_config : public c_task
 
     static constexpr double LISTEN_TIMEOUT = 5000.0;
     static constexpr int VISIBLE_ROWS = 9;
-    static constexpr double TITLE_Y = .06;
-    static constexpr double HEADER_Y = .17;
-    static constexpr double LIST_Y = .24;
-    static constexpr double ROW_HEIGHT = .065;
-    static constexpr double ERROR_Y = .83;
-    static constexpr double HINT_Y = .88;
+    //design pixels (see ui::px).  rows are shorter than other menus' so nine fit with the column headings
+    static constexpr double ROW_HEIGHT = 42.0;
+    static constexpr double SYSTEMS_WIDTH = 600.0;
+    static constexpr double BUTTONS_WIDTH = 760.0;
+    static constexpr double HEADINGS_HEIGHT = 24.0; //Keyboard and Joypad, above the buttons
+    static constexpr double CELL_PADDING = 8.0; //the selected cell's highlight, inside its column
+    static constexpr double CELL_HEIGHT = 30.0;
+    static constexpr double CELL_RADIUS = 5.0;
+    //where the columns start, as fractions of the panel's text width
+    static constexpr double KEYBOARD_LEFT = .44;
+    static constexpr double JOYPAD_LEFT = .72;
 
     c_input_bindings *bindings = nullptr;
     std::vector<s_system> systems;
@@ -127,7 +133,5 @@ export class c_input_config : public c_task
     double listen_timer = 0.0;
     std::vector<s_binding> held_inputs;
     s_binding release_input;
-    c_font *title_font = nullptr;
-    c_font *font = nullptr;
-    c_font *hint_font = nullptr;
+    c_menu_panel panel;
 };
