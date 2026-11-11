@@ -15,9 +15,10 @@ import class_registry;
 namespace gb
 {
 
-export class c_gb : public c_system, register_class<system_registry, c_gb>
+export class c_gb : public c_system
 {
   public:
+    static inline register_class<system_registry, c_gb> registration;
     static std::vector<s_system_info> get_registry_info()
     {
         // clang-format off

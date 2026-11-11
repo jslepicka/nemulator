@@ -9,9 +9,10 @@ namespace nes
 //Super Cool Boy 4-in-1
 //Super Big 7-in-1
 
-class c_mapper44 : public c_mapper4, register_class<nes_mapper_registry, c_mapper44>
+class c_mapper44 : public c_mapper4
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper44> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

@@ -10,9 +10,10 @@ import :mapper.mapper85;
 namespace nes
 {
 
-class c_mapper_nsf : public c_mapper, register_class<nes_mapper_registry, c_mapper_nsf>
+class c_mapper_nsf : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper_nsf> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

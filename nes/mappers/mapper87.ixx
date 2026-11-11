@@ -8,9 +8,10 @@ namespace nes
 
 //City Connection (J)
 
-class c_mapper87 : public c_mapper, register_class<nes_mapper_registry, c_mapper87>
+class c_mapper87 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper87> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

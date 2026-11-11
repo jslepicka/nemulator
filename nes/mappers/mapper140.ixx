@@ -8,9 +8,10 @@ namespace nes
 
 //Bio Senshi Dan - Increaser Tono Tatakai
 
-class c_mapper140 : public c_mapper, register_class<nes_mapper_registry, c_mapper140>
+class c_mapper140 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper140> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

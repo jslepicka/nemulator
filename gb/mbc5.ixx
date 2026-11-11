@@ -8,9 +8,10 @@ import class_registry;
 namespace gb
 {
 
-class c_mbc5 : public c_gbmapper, register_class<mapper_registry, c_mbc5>
+class c_mbc5 : public c_gbmapper
 {
   public:
+    static inline register_class<mapper_registry, c_mbc5> registration;
     static std::vector<c_gbmapper::s_mapper_info> get_registry_info()
     {
         return {

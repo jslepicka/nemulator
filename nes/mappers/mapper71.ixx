@@ -10,9 +10,10 @@ namespace nes
 
 //Camerica games: Bee 52, Mig 29, etc.
 
-class c_mapper71 : public c_mapper, register_class<nes_mapper_registry, c_mapper71>
+class c_mapper71 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper71> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

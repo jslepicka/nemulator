@@ -11,9 +11,10 @@ namespace nes
 //Dragon Ball Z, etc.
 //No EPROM support
 
-class c_mapper16 : public c_mapper, register_class<nes_mapper_registry, c_mapper16>
+class c_mapper16 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper16> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

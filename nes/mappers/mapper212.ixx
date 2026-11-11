@@ -11,9 +11,10 @@ namespace nes
 // 10000000-in-1 [p1][!].nes
 // 1997-in-1 [p1][!].nes
 
-class c_mapper212 : public c_mapper, register_class<nes_mapper_registry, c_mapper212>
+class c_mapper212 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper212> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {{

@@ -12,9 +12,10 @@ namespace nes
 //Batman Return of the Joker, Hebereke
 //Honoo no Doukyuuji - Dodge Danpei (J) [PRG-ROM]
 
-class c_mapper69 : public c_mapper, register_class<nes_mapper_registry, c_mapper69>
+class c_mapper69 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper69> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

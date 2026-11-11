@@ -12,9 +12,10 @@ namespace nes
 //Kaiketsu Yanchamaru 3
 //Spartan X 2
 
-class c_mapper65 : public c_mapper, register_class<nes_mapper_registry, c_mapper65>
+class c_mapper65 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper65> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

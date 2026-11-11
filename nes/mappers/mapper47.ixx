@@ -8,9 +8,10 @@ namespace nes
 
 //Super Spike V'Ball + Nintendo World Cup
 
-class c_mapper47 : public c_mapper4, register_class<nes_mapper_registry, c_mapper47>
+class c_mapper47 : public c_mapper4
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper47> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

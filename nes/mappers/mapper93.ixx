@@ -10,9 +10,10 @@ namespace nes
 
 //Fantasy Zone
 
-class c_mapper93 : public c_mapper, register_class<nes_mapper_registry, c_mapper93>
+class c_mapper93 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper93> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

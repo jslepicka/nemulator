@@ -15,9 +15,10 @@ import z80;
 namespace sms
 {
 
-export class c_sms : public c_system, register_class<system_registry, c_sms>
+export class c_sms : public c_system
 {
   public:
+    static inline register_class<system_registry, c_sms> registration;
     static std::vector<s_system_info> get_registry_info()
     {
         // clang-format off
