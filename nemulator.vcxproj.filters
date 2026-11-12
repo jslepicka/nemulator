@@ -527,5 +527,6 @@
     <None Include=".github\workflows\build.yaml">
       <Filter>.github\workflows</Filter>
     </None>
+    <None Include="tile_constants.hlsli" />
   </ItemGroup>
 </Project>
