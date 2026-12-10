@@ -26,22 +26,22 @@ export class c_nes : public c_system
     {
         // clang-format off
         static const std::vector<s_button_map> button_map = {
-            {BUTTON_1A,       0x01, "A"},
-            {BUTTON_1B,       0x02, "B"},
-            {BUTTON_1SELECT,  0x04, "Select"},
-            {BUTTON_1START,   0x08, "Start"},
-            {BUTTON_1UP,      0x10, "Up"},
-            {BUTTON_1DOWN,    0x20, "Down"},
-            {BUTTON_1LEFT,    0x40, "Left"},
-            {BUTTON_1RIGHT,   0x80, "Right"},
-            {BUTTON_2A,      0x101, "P2 A"},
-            {BUTTON_2B,      0x102, "P2 B"},
-            {BUTTON_2SELECT, 0x104, "P2 Select"},
-            {BUTTON_2START,  0x108, "P2 Start"},
-            {BUTTON_2UP,     0x110, "P2 Up"},
-            {BUTTON_2DOWN,   0x120, "P2 Down"},
-            {BUTTON_2LEFT,   0x140, "P2 Left"},
-            {BUTTON_2RIGHT,  0x180, "P2 Right"},
+            {BUTTON_1A,        0x01, "A"},
+            {BUTTON_1B,        0x02, "B"},
+            {BUTTON_1SELECT,   0x04, "Select"},
+            {BUTTON_1START,    0x08, "Start"},
+            {BUTTON_1UP,       0x10, "Up"},
+            {BUTTON_1DOWN,     0x20, "Down"},
+            {BUTTON_1LEFT,     0x40, "Left"},
+            {BUTTON_1RIGHT,    0x80, "Right"},
+            {BUTTON_2A,      0x0100, "P2 A"},
+            {BUTTON_2B,      0x0200, "P2 B"},
+            {BUTTON_2SELECT, 0x0400, "P2 Select"},
+            {BUTTON_2START,  0x0800, "P2 Start"},
+            {BUTTON_2UP,     0x1000, "P2 Up"},
+            {BUTTON_2DOWN,   0x2000, "P2 Down"},
+            {BUTTON_2LEFT,   0x4000, "P2 Left"},
+            {BUTTON_2RIGHT,  0x8000, "P2 Right"},
         };
         // clang-format on
 
