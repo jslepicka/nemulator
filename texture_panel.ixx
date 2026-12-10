@@ -103,10 +103,11 @@ private:
 
     void DrawItem(c_item_container *item, int draw_border, float x, float y, float z, float c = 1.0f);
 
-    //the selected tile glows faintly in its border's color
-    void draw_glow(c_item_container *item);
-    static constexpr double glow_softness = 20.0; //design pixels (see ui::px) the glow fades over
-    static constexpr double glow_alpha = .1;
+    //the selected tile casts a shadow
+    void draw_shadow(c_item_container *item);
+    static constexpr double shadow_offset = 12.0; //design pixels (see ui::px) the shadow falls below the tile
+    static constexpr double shadow_softness = 44.0; //design pixels it fades over
+    static constexpr double shadow_alpha = 1.0; //black at its middle
 
     float scrollOffset;
     bool scroll_changed_page;

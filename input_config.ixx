@@ -114,7 +114,6 @@ export class c_input_config : public c_task
     static constexpr double HEADINGS_HEIGHT = 24.0; //Keyboard and Joypad, above the buttons
     static constexpr double CELL_PADDING = 8.0; //the selected cell's highlight, inside its column
     static constexpr double CELL_HEIGHT = 30.0;
-    static constexpr double CELL_RADIUS = 5.0;
     //where the columns start, as fractions of the panel's text width
     static constexpr double KEYBOARD_LEFT = .44;
     static constexpr double JOYPAD_LEFT = .72;

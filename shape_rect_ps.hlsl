@@ -10,6 +10,7 @@ cbuffer rect_constants : register(b0)
     float rect_softness; //how many pixels the edge fades over; 1 is just antialiased
     float4 rect_color;
     float rect_shape; //0 for the rectangle, 1 for the triangle
+    float rect_border; //pixels; if it's more than 0, only an outline this wide is drawn
 };
 
 struct PS_INPUT
@@ -47,5 +48,7 @@ float4 main(PS_INPUT input) : SV_Target
         d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
     }
     float coverage = saturate(0.5 - d / max(rect_softness, 1.0));
+    if (rect_border > 0.0)
+        coverage *= saturate(0.5 + d + rect_border);
     return float4(rect_color.rgb, rect_color.a * coverage);
 }

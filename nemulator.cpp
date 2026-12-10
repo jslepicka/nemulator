@@ -924,6 +924,7 @@ void c_nemulator::show_display_menu()
                 .get_value = [this]() { return format_sharpness(sharpness); },
                 .change = [this](int direction) { set_sharpness(sharpness + direction * sharpness_step); },
                 .repeat = true,
+                .get_fraction = [this]() { return (double)sharpness; },
             },
             {
                 .label = "Scanlines",

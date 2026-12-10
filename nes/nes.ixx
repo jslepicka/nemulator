@@ -54,7 +54,8 @@ export class c_nes : public c_system
 
         static const s_system_info::s_input_info input_info = {
             .identifier = "nes",
-            .name = "Nintendo NES",
+            //NES, NSF and FDS share these settings and controls
+            .name = "Nintendo NES/FDS",
         };
 
         return {

@@ -96,6 +96,8 @@ public:
         //called with -1 or 1 for Left/Right (settings only), or 0 for Enter
         std::function<void(int)> change;
         bool repeat = false; //Left/Right repeat while held
+        //if set, a slider beside the value shows where it is in its range, from 0 to 1
+        std::function<double()> get_fraction;
         std::string confirm_label; //if set, Enter must be pressed again while this label is shown
     };
     struct s_params

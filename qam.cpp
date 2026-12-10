@@ -32,7 +32,6 @@ static constexpr double panel_padding_y = 16.0;
 static constexpr double row_inset = 12.0; //rows reach this far past the letters on either side
 static constexpr double row_height = 42.0;
 static constexpr double row_gap = 6.0;
-static constexpr double row_radius = 8.0;
 static constexpr double hints_gap = 14.0;
 static constexpr double hints_height = 22.0;
 static constexpr double shadow_reach = 60.0; //how far below the panel its shadow shows, so it's hidden too
@@ -44,7 +43,6 @@ static constexpr double underline_offset = 12.0; //below the middle of the row
 static constexpr double letter_underline_width = .5; //of a letter's cell
 static constexpr double highlight_padding_x = 9.0; //around the system under the cursor
 static constexpr double highlight_height = 30.0;
-static constexpr double highlight_radius = 5.0;
 static constexpr double hint_size = 16.0;
 static constexpr double key_size = 14.0;
 //the tab at the top of the screen while the menu is closed
@@ -375,10 +373,10 @@ void c_qam::draw()
     double letters_focus = 1.0 - row_blend;
 
     //the row with focus is highlighted like a menu's selected row, and the cursor is on the accent color
-    ui::draw_rect(row_left, systems_top, row_right, systems_top + px(row_height), px(row_radius),
-                  ui::faded(p.row_focus, systems_focus));
-    ui::draw_rect(row_left, letters_top, row_right, letters_top + px(row_height), px(row_radius),
-                  ui::faded(p.row_focus, letters_focus));
+    ui::draw_rect(row_left, systems_top, row_right, systems_top + px(row_height), px(p.row_radius),
+                  ui::faded(p.strip_focus, systems_focus));
+    ui::draw_rect(row_left, letters_top, row_right, letters_top + px(row_height), px(p.row_radius),
+                  ui::faded(p.strip_focus, letters_focus));
 
     //the systems, scrolled when they don't all fit
     int systems_center = systems_top + px(row_height) / 2;
@@ -397,7 +395,7 @@ void c_qam::draw()
         {
             int pad = px(highlight_padding_x);
             int half = px(highlight_height) / 2;
-            ui::draw_rect(x - pad, systems_center - half, x + w + pad, systems_center + half, px(highlight_radius),
+            ui::draw_rect(x - pad, systems_center - half, x + w + pad, systems_center + half, px(p.pill_radius),
                           ui::faded(p.accent, systems_focus));
             tab_font->draw(systems[i].c_str(), r, format | DT_LEFT, ui::faded(color, 1.0 - systems_focus));
             tab_font->draw(systems[i].c_str(), r, format | DT_LEFT, ui::faded(p.on_accent, systems_focus));
@@ -426,7 +424,7 @@ void c_qam::draw()
         {
             int half = px(highlight_height) / 2;
             ui::draw_rect(cell_left + 1, letters_center - half, cell_right - 1, letters_center + half,
-                          px(highlight_radius), ui::faded(p.accent, letters_focus));
+                          px(p.pill_radius), ui::faded(p.accent, letters_focus));
             letter_font->draw(letter, r, format | DT_CENTER, ui::faded(color, 1.0 - letters_focus));
             letter_font->draw(letter, r, format | DT_CENTER, ui::faded(p.on_accent, letters_focus));
         }
@@ -467,10 +465,7 @@ void c_qam::draw_tab(double alpha)
     int top = -px(panel_hidden) - shift;
     int bottom = px(tab_height) - shift;
 
-    ui::draw_rect(left, top, right, bottom, px(tab_radius), ui::faded(p.panel_border, alpha));
-    int border = (std::max)(ui::px(1.0), 1);
-    ui::draw_rect(left + border, top + border, right - border, bottom - border, px(tab_radius) - border,
-                  ui::faded(p.panel, alpha));
+    ui::draw_panel(left, top, right, bottom, false, alpha, px(tab_radius));
 
     int center = bottom - px(tab_height) / 2;
     RECT r = {left + px(tab_padding_x), center - px(tab_height) / 2, right, center + px(tab_height) / 2};

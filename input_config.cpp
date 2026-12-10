@@ -557,12 +557,12 @@ void c_input_config::draw_systems()
         RECT r = panel.row_rect(l, row);
         r.left = l.content_left;
         r.right = l.content_right;
-        panel.row_font->draw(systems[i].label.c_str(), r, format | DT_LEFT, selected ? p.text : p.row_text);
+        panel.row_font->draw(systems[i].label.c_str(), r, format | DT_LEFT, selected ? p.row_focus_text : p.row_text);
     }
 
     if (!note.empty()) {
         RECT r = {l.content_left, l.note_top, l.content_right, l.note_top + ui::px(20.0)};
-        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, p.row_arrow);
+        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, p.note);
     }
     static const std::vector<ui::s_hint> hints = {{"Enter", "Select"}, {"Esc", "Back"}};
     panel.draw_hints(l, hints);
@@ -577,7 +577,7 @@ void c_input_config::draw_buttons()
     int reset_row = (int)system.buttons.size();
 
     std::string note;
-    s_color note_color = p.row_arrow;
+    s_color note_color = p.note;
     if (state == STATE_LISTEN) {
         int seconds = (int)std::ceil(listen_timer / 1000.0);
         note = std::string(column == COLUMN_KEYBOARD ? "Press a key" : "Press a joypad button or direction") +
@@ -612,7 +612,7 @@ void c_input_config::draw_buttons()
         RECT r = panel.row_rect(l, row);
         r.left = l.content_left;
         r.right = l.content_right;
-        s_color label_color = selected ? p.text : p.row_text;
+        s_color label_color = selected ? p.row_focus_text : p.row_text;
         if (i == reset_row) {
             const char *label = confirm_reset ? "Press again to reset to defaults" : "Reset to defaults";
             panel.row_font->draw(label, r, format | DT_LEFT, label_color);
@@ -637,10 +637,10 @@ void c_input_config::draw_buttons()
                 int center = (r.top + r.bottom) / 2;
                 int half = px(CELL_HEIGHT) / 2;
                 ui::draw_rect(cell.left + px(CELL_PADDING), center - half, cell.right - px(CELL_PADDING),
-                              center + half, px(CELL_RADIUS), p.accent);
+                              center + half, px(p.pill_radius), p.accent);
             }
             panel.value_font->draw(texts[c].c_str(), cell, format | DT_CENTER,
-                                   cell_selected ? p.on_accent : selected ? p.text : p.row_value);
+                                   cell_selected ? p.on_accent : selected ? p.row_focus_value : p.row_value);
         }
     }
 

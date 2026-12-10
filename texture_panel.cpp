@@ -444,6 +444,11 @@ void c_texture_panel::update_zoom(double dt)
 
 void c_texture_panel::update_border_color(double dt)
 {
+    //the selected tile's border pulses between these, from the palette
+    s_color ring = ui::palette().ring;
+    border_colors[0] = {ring.r * .05f, ring.g * .05f, ring.b * .05f};
+    border_colors[1] = {ring.r * .9f, ring.g * .9f, ring.b * .9f};
+
     borderTimer += dt;
     double mu = borderTimer / borderDuration;
     border_color = interpolate_cosine(border_colors[0 ^ borderDir], border_colors[1 ^ borderDir], mu);
@@ -507,7 +512,7 @@ void c_texture_panel::Draw()
     case STATE_SCROLLING:
     case STATE_MENU:
     case STATE_ZOOMING:
-        //the selected tile goes last, over its glow, which is drawn over the other tiles
+        //the selected tile goes last, over its shadow, which is drawn over the other tiles
         constants.scanlines = FALSE;
         for (int i = first_item; i < last_item; ++i) {
             if (!(in_focus && i == selected_item)) {
@@ -519,7 +524,7 @@ void c_texture_panel::Draw()
             c_item_container *p = item_containers[selected_item];
             constants.border_color = p->item->Selectable() ? border_color : invalid_border_color;
             if (state != STATE_ZOOMING)
-                draw_glow(p);
+                draw_shadow(p);
             DrawItem(p, state != STATE_ZOOMING, p->pos.x, p->pos.y, p->pos.z, 1.0f);
         }
         break;
@@ -576,9 +581,9 @@ void c_texture_panel::DrawItem(c_item_container *item, int draw_border, float x,
     }
 }
 
-//a soft rectangle around the tile in the border's color, pulsing with it.  it comes in as the tile pops out,
+//a soft shadow under the selected tile, so it looks lifted off the wall.  it comes in as the tile pops out,
 //and goes as it goes back
-void c_texture_panel::draw_glow(c_item_container *item)
+void c_texture_panel::draw_shadow(c_item_container *item)
 {
     double popped = 0.0;
     if (item->selecting) {
@@ -601,10 +606,11 @@ void c_texture_panel::draw_glow(c_item_container *item)
     DirectX::XMVECTOR top_left = project(item->pos.x - 4.0f / 3.0f, item->pos.y + 1.0f, item->pos.z);
     DirectX::XMVECTOR bottom_right = project(item->pos.x + 4.0f / 3.0f, item->pos.y - 1.0f, item->pos.z);
 
-    s_vec3 &border = constants.border_color;
-    s_color color = {border.x, border.y, border.z, (float)(popped * glow_alpha)};
-    ui::draw_rect(DirectX::XMVectorGetX(top_left), DirectX::XMVectorGetY(top_left), DirectX::XMVectorGetX(bottom_right),
-                  DirectX::XMVectorGetY(bottom_right), 0.0, color, ui::px(glow_softness));
+    double offset = ui::px(shadow_offset);
+    s_color color = {0.0f, 0.0f, 0.0f, (float)(popped * shadow_alpha)};
+    ui::draw_rect(DirectX::XMVectorGetX(top_left), DirectX::XMVectorGetY(top_left) + offset,
+                  DirectX::XMVectorGetX(bottom_right), DirectX::XMVectorGetY(bottom_right) + offset, 0.0, color,
+                  ui::px(shadow_softness));
 }
 
 int c_texture_panel::NextRow(bool adjusting)

@@ -21,12 +21,13 @@ static constexpr double parent_height = 20.0;
 static constexpr double title_height = 42.0;
 static constexpr double header_gap = 20.0;
 static constexpr double row_gap = 4.0;
-static constexpr double row_radius = 8.0;
 static constexpr double note_gap = 12.0;
 static constexpr double note_height = 20.0;
 static constexpr double hints_gap = 20.0;
 static constexpr double hints_height = 22.0;
 static constexpr double value_arrow_gap = 12.0; //between the selected value and the arrows either side
+static constexpr double slider_width = 130.0; //left of a value that has one
+static constexpr double slider_height = 4.0;
 static constexpr double menu_width = 420.0;
 static constexpr double options_menu_width = 600.0;
 
@@ -138,7 +139,7 @@ void c_menu_panel::draw_row(const s_layout &l, int row, bool selected)
     if (!selected)
         return;
     RECT r = row_rect(l, row);
-    ui::draw_rect(r.left, r.top, r.right, r.bottom, ui::px(row_radius), ui::palette().row_focus);
+    ui::draw_rect(r.left, r.top, r.right, r.bottom, ui::px(ui::palette().row_radius), ui::palette().row_focus);
 }
 
 void c_menu_panel::draw_hints(const s_layout &l, const std::vector<ui::s_hint> &hints)
@@ -202,7 +203,7 @@ void c_menu::draw()
         r.left = l.content_left;
         r.right = l.content_right;
         panel.row_font->draw(menu_items->items[i], r, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-                             selected ? p.text : p.row_text);
+                             selected ? p.row_focus_text : p.row_text);
     }
     static const std::vector<ui::s_hint> hints = {{"Enter", "Select"}, {"Esc", "Back"}};
     panel.draw_hints(l, hints);
@@ -330,32 +331,50 @@ void c_options_menu::draw()
         r.right = l.content_right;
         bool confirming = confirm && selected;
         panel.row_font->draw(confirming ? item.confirm_label.c_str() : item.label.c_str(), r, format | DT_LEFT,
-                             selected ? p.text : p.row_text);
+                             selected ? p.row_focus_text : p.row_text);
         if (!item.get_value)
             continue;
         std::string value = item.get_value();
+        int gap = ui::px(value_arrow_gap);
+        int value_width = panel.value_font->measure(value.c_str());
+        int value_left; //of what's drawn for the value, so a slider can go to its left
         if (!selected)
         {
             panel.value_font->draw(value.c_str(), r, format | DT_RIGHT, p.row_value);
-            continue;
+            value_left = r.right - value_width;
         }
-        //the selected setting can be changed with left and right, which the arrows either side show
-        int gap = ui::px(value_arrow_gap);
-        int arrow_width = panel.value_font->measure(">");
-        RECT right_arrow = r;
-        panel.value_font->draw(">", right_arrow, format | DT_RIGHT, p.row_arrow);
-        RECT value_rect = r;
-        value_rect.right -= arrow_width + gap;
-        panel.value_font->draw(value.c_str(), value_rect, format | DT_RIGHT, p.text);
-        RECT left_arrow = value_rect;
-        left_arrow.right -= panel.value_font->measure(value.c_str()) + gap;
-        panel.value_font->draw("<", left_arrow, format | DT_RIGHT, p.row_arrow);
+        else
+        {
+            //the selected setting can be changed with left and right, which the arrows either side show
+            int arrow_width = panel.value_font->measure(">");
+            RECT right_arrow = r;
+            panel.value_font->draw(">", right_arrow, format | DT_RIGHT, p.row_arrow);
+            RECT value_rect = r;
+            value_rect.right -= arrow_width + gap;
+            panel.value_font->draw(value.c_str(), value_rect, format | DT_RIGHT, p.row_focus_value);
+            RECT left_arrow = value_rect;
+            left_arrow.right -= value_width + gap;
+            panel.value_font->draw("<", left_arrow, format | DT_RIGHT, p.row_arrow);
+            value_left = left_arrow.right - arrow_width;
+        }
+        if (item.get_fraction)
+        {
+            //a track, filled as far as the value
+            double fraction = std::clamp(item.get_fraction(), 0.0, 1.0);
+            s_color color = selected ? p.row_focus_value : p.row_value;
+            int right = value_left - gap;
+            int left = right - ui::px(slider_width);
+            int center = (r.top + r.bottom) / 2;
+            int half = (std::max)(ui::px(slider_height) / 2, 1);
+            ui::draw_rect(left, center - half, right, center + half, half, ui::faded(color, .3));
+            ui::draw_rect(left, center - half, left + (right - left) * fraction, center + half, half, color);
+        }
     }
 
     if (!note.empty())
     {
         RECT r = {l.content_left, l.note_top, l.content_right, l.note_top + ui::px(note_height)};
-        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, p.row_arrow);
+        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, p.note);
     }
 
     bool is_setting = (bool)items[selected_item].get_value;

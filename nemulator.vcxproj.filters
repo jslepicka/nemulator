@@ -509,6 +509,8 @@
     <FxCompile Include="shape_triangle_ps.hlsl" />
     <FxCompile Include="shape_disk_ps.hlsl" />
     <FxCompile Include="shape_rect_ps.hlsl" />
+    <FxCompile Include="blur_ps.hlsl" />
+    <FxCompile Include="glass_ps.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="nemulator.rc">
