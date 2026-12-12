@@ -32,18 +32,8 @@ c_input_handler::c_input_handler(int buttons)
     repeat_rate_slow = 333.3;
     repeat_rate_fast = 75.0;
     repeat_rate_extrafast = 33.3;
-    for (int i = 0; i < 8; i++)
-    {
-        memset(&joyInfoEx[i], 0, sizeof(joyInfoEx[i]));
-        joyInfoEx[i].dwSize = sizeof(joyInfoEx[i]);
-        joyInfoEx[i].dwFlags = JOY_RETURNBUTTONS | JOY_RETURNPOVCTS | JOY_RETURNCENTERED | JOY_RETURNX | JOY_RETURNY | JOY_RETURNZ;
-        joy_poll_result[i] = -1;
-        joy_suppressed[i] = 0;
-    }
-    joymask = 0;
     ackd = false;
     extrafast_enabled = 1;
-    input_detection_enabled = 0;
     input_ignored = 0;
 }
 
@@ -110,16 +100,15 @@ int c_input_handler::get_key_state(int key)
 
 int c_input_handler::get_joy_state(int joy, int joy_button)
 {
-    if (joy_poll_result[joy] == JOYERR_NOERROR)
-        return joyInfoEx[joy].dwButtons & (1 << joy_button) ? 1: 0;
-    else
+    if (joy_button < 0 || joy_button > 31)
         return 0;
+    return (controllers.get_state(joy).buttons >> joy_button) & 1;
 }
 
 int c_input_handler::get_joy_pov(int joy, int low, int high)
 {                    
-    int pov = joyInfoEx[joy].dwPOV;
-    if (joy_poll_result[joy] != JOYERR_NOERROR || (pov & 0xFFFF) == 0xFFFF)
+    int pov = controllers.get_state(joy).pov;
+    if (pov < 0)
         return 0;
     if (low < high)
     {
@@ -136,24 +125,11 @@ int c_input_handler::get_joy_pov(int joy, int low, int high)
 
 int c_input_handler::get_joy_axis(int joy, int axis)
 {
-    if (joy_poll_result[joy] != JOYERR_NOERROR)
-        return 0;
     signed char threshold = (axis >> 8) & 0xFF;
-    int axis_value = 0;
-    switch (axis & 0xFF)
-    {
-    case AXIS_X:
-        axis_value = joyInfoEx[joy].dwXpos;
-        break;
-    case AXIS_Y:
-        axis_value = joyInfoEx[joy].dwYpos;
-        break;
-    case AXIS_Z:
-        axis_value = joyInfoEx[joy].dwZpos;
-        break;
-    default:
+    int axis_number = axis & 0xFF;
+    if (axis_number > AXIS_Z)
         return 0;
-    }
+    int axis_value = controllers.get_state(joy).axes[axis_number];
     int center_point = axis_value > 32767 ? 32768 : 32767;
     double axis_percent = ((double)(axis_value - center_point) / 32767.0) * 100.0;
     if (threshold > 0 && axis_percent >= threshold)
@@ -197,11 +173,7 @@ int c_input_handler::get_result(int button, bool ack)
 
 void c_input_handler::set_button_joymap(int button, int joy, int joy_button)
 {
-    if (joy < 0 || joy >= 8 || joy_button == -1) return;
-    int result = joyGetPosEx(joy, &joyInfoEx[joy]);
-    if (result != JOYERR_NOERROR)
-        joy_suppressed[joy] = JOY_SUPPRESSED_TIME;
-    joymask |= (1 << joy);
+    if (joy < 0 || joy_button == -1) return;
     state[button].joy = joy;
     state[button].joy_button = joy_button; 
 }
@@ -228,26 +200,38 @@ void c_input_handler::set_binding(int button, const s_binding &binding)
     set_button_joymap(button, binding.joy, binding.joy_value);
 }
 
+void c_input_handler::set_any_inputs(int button, const std::vector<s_binding> &inputs)
+{
+    state[button].any_inputs = inputs;
+}
+
+void c_input_handler::set_all_inputs(int button, const std::vector<s_binding> &inputs)
+{
+    state[button].all_inputs = inputs;
+}
+
+bool c_input_handler::is_active(const s_binding &input)
+{
+    if (input.joy < 0) {
+        return get_key_state(input.key) != 0;
+    }
+    switch (input.joy_type) {
+        case TYPE_BUTTON:
+            return get_joy_state(input.joy, input.joy_value) != 0;
+        case TYPE_AXIS:
+            return get_joy_axis(input.joy, input.joy_value) != 0;
+        case TYPE_POV:
+            return get_joy_pov(input.joy, input.joy_value & 0xFFFF, (input.joy_value >> 16) & 0xFFFF) != 0;
+        default:
+            return false;
+    }
+}
+
 void c_input_handler::poll(double dt, int ignore_input)
 {
-    //poll joysticks
+    controllers.poll();
     ackd = false;
     input_ignored = ignore_input;
-    unsigned char poll_mask = input_detection_enabled ? 0xFF : joymask;
-    if (poll_mask)
-    {
-        for (int i = 0; i < 8; i++) {
-            if (joy_suppressed[i] > 0.0) {
-                joy_suppressed[i] -= dt;
-            }
-            else if (poll_mask & (1 << i)) {
-                joy_poll_result[i] = joyGetPosEx(i, &joyInfoEx[i]);
-                if (joy_poll_result[i] != JOYERR_NOERROR) {
-                    joy_suppressed[i] = JOY_SUPPRESSED_TIME;
-                }
-            }
-        }
-    }
 
     s_state *s = state.get();
     s->pair_mask = 1;
@@ -274,6 +258,16 @@ void c_input_handler::poll(double dt, int ignore_input)
                     s->state_cur |= get_joy_pov(s->joy, s->joy_button & 0xFFFF, (s->joy_button >> 16) & 0xFFFF);
                     break;
                 }
+            }
+            for (auto &input : s->any_inputs) {
+                if (is_active(input)) {
+                    s->state_cur = 1;
+                    break;
+                }
+            }
+            if (!s->all_inputs.empty() &&
+                std::ranges::all_of(s->all_inputs, [this](const s_binding &input) { return is_active(input); })) {
+                s->state_cur = 1;
             }
         }
 
@@ -386,8 +380,8 @@ std::vector<c_input_handler::s_binding> c_input_handler::get_active_inputs()
         {22500, 31500}, //left
     };
 
-    for (int joy = 0; joy < 8; joy++) {
-        if (joy_poll_result[joy] != JOYERR_NOERROR) {
+    for (int joy = 0; joy < controllers.count(); joy++) {
+        if (!controllers.is_connected(joy)) {
             continue;
         }
         for (int button = 0; button < 32; button++) {

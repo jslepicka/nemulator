@@ -8,9 +8,10 @@ namespace nes
 
 //Atlantis no Nazo
 
-class c_mapper184 : public c_mapper, register_class<nes_mapper_registry, c_mapper184>
+class c_mapper184 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper184> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

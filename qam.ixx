@@ -7,8 +7,11 @@ import nemulator.std;
 import task;
 import font;
 import vec;
-import shader_pass;
+import ui;
 
+//the quick access menu: a panel that drops down from the top of the menu, with the systems that have games
+//above a strip of the letters games start with.  Select (or Up from the top row of games) opens it on the
+//letters, to jump to one; Up moves to the systems, to show another
 export class c_qam :
     public c_task
 {
@@ -21,42 +24,34 @@ public:
     void resize();
     void load_fonts();
     void set_valid_chars(int *v);
+    //puts the cursor on the letter for c
     void set_char(char c);
+    //the first character of the selected game's title, whose letter is marked
+    void set_current_char(char c);
     void set_systems(const std::vector<std::string> &system_names, int active);
+    //set each frame: whether the tab at the top of the screen, which shows the menu can be pulled down, is
+    //shown, and what it says (the system being shown)
+    void set_tab(bool visible, const std::string &label);
     void activate();
     //after returning TASK_RESULT_RETURN, either a system was chosen or params holds the chosen character
     bool system_chosen() { return result == RESULT_SYSTEM; }
     int get_system() { return selected_system; }
 private:
-    c_font *font;
-    c_font *system_font;
-    //the arrow is drawn as a shape rather than as text, so it can turn over between the rows
-    struct s_shape_vertex
-    {
-        float x, y, z;
-        float u, v;
-    };
-    //what shape_triangle_ps.hlsl expects
-    struct s_shape_constants
-    {
-        s_color color;
-        float angle; //so the shading's light stays put as the shape turns
-        float padding[3];
-    };
-    c_shader_pass shape_pass;
-    ID3D11Buffer *shape_constants_buffer;
-    ID3D11InputLayout *shape_layout;
-    ID3D11Buffer *shape_vertices;
-    void init_arrow();
-    void draw_arrow(double center_x, double center_y, double size, double angle, s_color color);
-    int selected;
+    static int char_index(char c);
+    void draw_tab(double alpha);
+    bool tab_visible = false;
+    std::string tab_label;
+
+    ui::c_user ui_user;
+    c_font *tab_font;
+    c_font *letter_font;
+    c_font *hint_font;
+    c_font *key_font;
+    int selected; //the letter under the cursor
     static const char *c;
     double scroll_timer;
-    double scroll_pos;
     static const double scroll_delay;
-    static const double row_height;
-    static const double arrow_height;
-    int scroll_target;
+    double focus; //eases from 0 to 1 as the panel drops down, and back as it goes up
     int state;
     int result;
     enum STATE
@@ -80,19 +75,21 @@ private:
     };
     int row;
     int *valid_chars;
-    std::vector<std::string> systems;
-    int selected_system;
-    int active_system; //the system the menu is currently filtered to
+    std::vector<std::string> systems; //as shown in the tabs, without the maker
+    int selected_system; //the system under the cursor
+    int active_system; //the system the menu is currently showing
     void layout_systems();
     void update_system_scroll_target();
-    std::vector<int> system_lefts; //left edge of each system name, relative to the start of the row
+    std::vector<int> system_lefts; //left edge of each tab, relative to the first
     std::vector<int> system_widths;
-    int system_row_left; //the system row is aligned with the letter row
-    int system_row_right;
-    double system_scroll; //pixels the system row is scrolled left; eases toward system_scroll_target
+    int tabs_left; //client pixels the tabs can use
+    int tabs_right;
+    int tabs_width; //all of the tabs, with the gaps between them
+    double system_scroll; //pixels the tabs are scrolled left when they don't all fit; eases toward the target
     double system_scroll_target;
     static const double system_scroll_time;
-    //only one row is shown at a time: 0 shows the letters, 1 the systems.  eases toward the selected row
+    //which row has focus: 0 for the letters, 1 for the systems.  eases toward the row with focus
     double row_blend;
     static const double row_blend_time;
+    int current; //the letter of the selected game
 };

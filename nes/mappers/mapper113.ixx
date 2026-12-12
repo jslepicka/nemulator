@@ -10,9 +10,10 @@ namespace nes
 
 //Rad Racket, Papillon
 
-class c_mapper113 : public c_mapper, register_class<nes_mapper_registry, c_mapper113>
+class c_mapper113 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper113> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

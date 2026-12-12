@@ -56,19 +56,8 @@ void c_input_bindings::init(const std::map<int, s_config_name> &names)
         }
     }
 
-    init_general();
-}
-
-void c_input_bindings::init_general()
-{
-    for (int button : {BUTTON_HOME}) {
-        if (!config_names.contains(button)) {
-            continue;
-        }
-        system_buttons[general_identifier].push_back(button);
-        load(general_identifier, button);
-        //these aren't applied when a game starts, so put them into effect now
-        g_ih->set_binding(button, get(general_identifier, button));
+    for (auto &[identifier, buttons] : system_buttons) {
+        load_chord(identifier);
     }
 }
 
@@ -95,7 +84,7 @@ void c_input_bindings::load(const std::string &identifier, int button)
         binding.key = config->get_int(keys.key, 0);
     }
     if (config->get_string(keys.device, &value)) {
-        binding.joy = config->get_int(keys.device, -1);
+        binding.joy = g_ih->get_controller_index(value);
         binding.joy_type = c_input_handler::TYPE_BUTTON;
         binding.joy_value = 0;
         if (binding.joy >= 0) {
@@ -112,6 +101,7 @@ void c_input_bindings::load(const std::string &identifier, int button)
 //differ from the defaults
 bool c_input_bindings::save(const std::string &identifier)
 {
+    changed = true;
     std::vector<std::string> remove;
     std::vector<std::pair<std::string, std::string>> append;
     auto system = system_bindings.find(identifier);
@@ -127,7 +117,7 @@ bool c_input_bindings::save(const std::string &identifier)
             append.push_back({keys.key, std::format("0x{:02X}", b.key)});
         }
         if (b.joy != d.joy || b.joy_type != d.joy_type || b.joy_value != d.joy_value) {
-            append.push_back({keys.device, std::to_string(b.joy)});
+            append.push_back({keys.device, b.joy >= 0 ? g_ih->get_controller_id(b.joy) : "none"});
             if (b.joy >= 0) {
                 append.push_back({keys.type, std::to_string(b.joy_type)});
                 append.push_back({keys.joy, b.joy_type == c_input_handler::TYPE_BUTTON
@@ -136,7 +126,139 @@ bool c_input_bindings::save(const std::string &identifier)
             }
         }
     }
+    remove.push_back(get_chord_key(identifier));
+    if (auto chord = return_chords.find(identifier); chord != return_chords.end()) {
+        std::string value;
+        for (auto &input : chord->second) {
+            value += std::format("{}{}:{}:0x{:X}", value.empty() ? "" : " ", g_ih->get_controller_id(input.joy),
+                                 input.joy_type, input.joy_value);
+        }
+        append.push_back({get_chord_key(identifier), value.empty() ? "none" : value});
+    }
     return config->update_config_file(remove, append);
+}
+
+//controller:type:value for each input, e.g., nes.joy1.joy.home_chord = 045e-028e:0:0x6 045e-028e:0:0x7, or none
+std::string c_input_bindings::get_chord_key(const std::string &identifier)
+{
+    return identifier + ".joy1.joy.home_chord";
+}
+
+void c_input_bindings::load_chord(const std::string &identifier)
+{
+    std::string value;
+    if (!config->get_string(get_chord_key(identifier), &value)) {
+        return;
+    }
+    std::vector<s_binding> chord;
+    std::istringstream words(value);
+    std::string word;
+    while (words >> word) {
+        size_t first = word.find(':');
+        size_t second = first == std::string::npos ? first : word.find(':', first + 1);
+        if (second == std::string::npos) {
+            continue;
+        }
+        try {
+            int joy = g_ih->get_controller_index(word.substr(0, first));
+            int type = std::stoi(word.substr(first + 1, second - first - 1));
+            int input_value = (int)std::stoll(word.substr(second + 1), nullptr, 0);
+            if (joy >= 0) {
+                chord.push_back({.joy = joy, .joy_type = type, .joy_value = input_value});
+            }
+        }
+        catch (const std::exception &) {
+        }
+    }
+    //keep the default if it wasn't understood
+    if (!chord.empty() || value == "none") {
+        return_chords[identifier] = chord;
+    }
+}
+
+std::optional<std::vector<c_input_bindings::s_binding>> c_input_bindings::get_return_chord(const std::string &identifier)
+{
+    auto chord = return_chords.find(identifier);
+    if (chord == return_chords.end()) {
+        return std::nullopt;
+    }
+    return chord->second;
+}
+
+bool c_input_bindings::set_return_chord(const std::string &identifier, const std::vector<s_binding> &chord)
+{
+    return_chords[identifier] = chord;
+    return save(identifier);
+}
+
+std::vector<c_input_bindings::s_binding> c_input_bindings::get_default_chord(const std::string &identifier)
+{
+    std::vector<s_binding> chord;
+    for (int button : {BUTTON_1START, BUTTON_1SELECT}) {
+        auto binding = get(identifier, button);
+        if (!std::ranges::contains(system_buttons[identifier], button) || binding.joy < 0) {
+            return {};
+        }
+        chord.push_back({.joy = binding.joy, .joy_type = binding.joy_type, .joy_value = binding.joy_value});
+    }
+    return chord;
+}
+
+bool c_input_bindings::uses_input(const std::string &identifier, const s_binding &input)
+{
+    for (int button : system_buttons[identifier]) {
+        auto binding = get(identifier, button);
+        if (binding.joy >= 0 && same_joy_input(binding, input)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::map<int, std::vector<c_input_bindings::s_binding>> c_input_bindings::get_menu_inputs(const std::string &running)
+{
+    static const std::pair<int, int> roles[] = {
+        {BUTTON_1UP, BUTTON_MENU_UP},       {BUTTON_2UP, BUTTON_MENU_UP},
+        {BUTTON_1DOWN, BUTTON_MENU_DOWN},   {BUTTON_2DOWN, BUTTON_MENU_DOWN},
+        {BUTTON_1LEFT, BUTTON_MENU_LEFT},   {BUTTON_2LEFT, BUTTON_MENU_LEFT},
+        {BUTTON_1RIGHT, BUTTON_MENU_RIGHT}, {BUTTON_2RIGHT, BUTTON_MENU_RIGHT},
+        {BUTTON_1A, BUTTON_MENU_OK},        {BUTTON_2A, BUTTON_MENU_OK},
+        {BUTTON_1C, BUTTON_MENU_OK},        {BUTTON_2C, BUTTON_MENU_OK},
+        {BUTTON_1START, BUTTON_MENU_OK},    {BUTTON_2START, BUTTON_MENU_OK},
+        {BUTTON_1B, BUTTON_MENU_BACK},      {BUTTON_2B, BUTTON_MENU_BACK},
+        {BUTTON_1SELECT, BUTTON_MENU_QAM},  {BUTTON_2SELECT, BUTTON_MENU_QAM},
+    };
+    using s_input = std::tuple<int, int, int>; //joystick, type, value
+    auto collect = [&](const std::string &identifier, std::map<s_input, std::set<int>> &meanings) {
+        for (int button : system_buttons[identifier]) {
+            auto role = std::ranges::find(roles, button, &std::pair<int, int>::first);
+            auto binding = get(identifier, button);
+            if (role != std::ranges::end(roles) && binding.joy >= 0) {
+                meanings[{binding.joy, binding.joy_type, binding.joy_value}].insert(role->second);
+            }
+        }
+    };
+
+    std::map<s_input, std::set<int>> meanings;
+    for (auto &[identifier, buttons] : system_buttons) {
+        collect(identifier, meanings);
+    }
+    if (!running.empty()) {
+        std::map<s_input, std::set<int>> own;
+        collect(running, own);
+        for (auto &[input, own_roles] : own) {
+            meanings[input] = own_roles;
+        }
+    }
+
+    std::map<int, std::vector<s_binding>> inputs;
+    for (auto &[input, input_roles] : meanings) {
+        if (input_roles.size() == 1) {
+            auto [joy, type, value] = input;
+            inputs[*input_roles.begin()].push_back({.joy = joy, .joy_type = type, .joy_value = value});
+        }
+    }
+    return inputs;
 }
 
 c_input_bindings::s_binding c_input_bindings::get(const std::string &identifier, int button)
@@ -159,21 +281,13 @@ bool c_input_bindings::set(const std::string &identifier, int button, const s_bi
     else {
         system_bindings[identifier][button] = binding;
     }
-    //general buttons aren't tied to a game, so they take effect immediately
-    if (identifier == general_identifier) {
-        g_ih->set_binding(button, binding);
-    }
     return save(identifier);
 }
 
 bool c_input_bindings::reset(const std::string &identifier)
 {
     system_bindings.erase(identifier);
-    if (identifier == general_identifier) {
-        for (int button : system_buttons[general_identifier]) {
-            g_ih->set_binding(button, get(general_identifier, button));
-        }
-    }
+    return_chords.erase(identifier);
     return save(identifier);
 }
 
@@ -193,19 +307,10 @@ void c_input_bindings::restore(const std::string &identifier)
     }
 }
 
-c_input_config::~c_input_config()
-{
-    delete title_font;
-    delete font;
-    delete hint_font;
-    g_ih->disable_input_detection();
-}
-
 void c_input_config::init(void *params)
 {
     bindings = (c_input_bindings *)params;
-    load_fonts();
-    g_ih->enable_input_detection();
+    panel.load_fonts();
 
     for (auto &si : system_registry::get_registry()) {
         //systems that share an input configuration are listed once
@@ -223,6 +328,12 @@ void c_input_config::init(void *params)
         for (auto &b : si.button_map) {
             if (b.name) {
                 system.buttons.push_back({(int)b.button, b.name});
+                if (b.button == BUTTON_1START) {
+                    system.start_label = b.name;
+                }
+                else if (b.button == BUTTON_1SELECT) {
+                    system.select_label = b.name;
+                }
             }
         }
         //turbo toggles are listed alphabetically, at the end of their own player's buttons
@@ -244,27 +355,18 @@ void c_input_config::init(void *params)
         std::ranges::sort(turbo_rows, {}, &s_button_row::label);
         system.buttons.insert(system.buttons.end(), turbo_rows.begin(), turbo_rows.end());
         std::ranges::stable_sort(system.buttons, {}, [](const s_button_row &b) { return get_display_order(b.button); });
+        system.buttons.push_back({BUTTON_HOME_CHORD, "Return to menu"});
         systems.push_back(system);
     }
 
-    //buttons that apply everywhere, rather than to one system
-    s_system general = {
-        .label = "General",
-        .identifier = c_input_bindings::general_identifier,
-        .is_arcade = 0,
-        .order = 0,
-    };
-    general.buttons.push_back({BUTTON_HOME, "Return to menu"});
-    systems.push_back(general);
-
     std::ranges::stable_sort(systems, [](const s_system &a, const s_system &b) {
-        return std::tie(a.order, a.is_arcade, a.label) < std::tie(b.order, b.is_arcade, b.label);
+        return std::tie(a.is_arcade, a.label) < std::tie(b.is_arcade, b.label);
     });
 }
 
 void c_input_config::resize()
 {
-    load_fonts();
+    panel.load_fonts();
 }
 
 int c_input_config::update(double dt, int child_result, void *params)
@@ -311,7 +413,14 @@ int c_input_config::update(double dt, int child_result, void *params)
                 confirm_reset = false;
             }
             else if (g_ih->get_result(BUTTON_OK, true) & c_input_handler::RESULT_DOWN) {
-                if (selected_button < reset_row) {
+                if (selected_button < reset_row && system.buttons[selected_button].button == BUTTON_HOME_CHORD) {
+                    //joypad only, whichever column is selected
+                    held_inputs = g_ih->get_active_inputs();
+                    chord.clear();
+                    listen_timer = LISTEN_TIMEOUT;
+                    state = STATE_LISTEN_CHORD;
+                }
+                else if (selected_button < reset_row) {
                     held_inputs = g_ih->get_active_inputs();
                     listen_timer = LISTEN_TIMEOUT;
                     state = STATE_LISTEN;
@@ -333,6 +442,9 @@ int c_input_config::update(double dt, int child_result, void *params)
         }
         case STATE_LISTEN:
             listen(dt);
+            break;
+        case STATE_LISTEN_CHORD:
+            listen_chord(dt);
             break;
         case STATE_RELEASE:
             //the input handler may not have seen the press yet, so keep acking until it's released to
@@ -398,6 +510,106 @@ void c_input_config::listen(double dt)
     if (listen_timer <= 0.0) {
         state = STATE_BUTTONS;
     }
+}
+
+//records the most joypad inputs, on one joystick, that are held together before they're all released
+void c_input_config::listen_chord(double dt)
+{
+    auto &system = systems[selected_system];
+    auto active = g_ih->get_active_inputs();
+    std::erase_if(held_inputs, [&](const s_binding &input) { return !std::ranges::contains(active, input); });
+
+    std::vector<s_binding> pressed;
+    for (auto &input : active) {
+        if (std::ranges::contains(held_inputs, input)) {
+            continue;
+        }
+        if (input.joy < 0) {
+            //only before a joypad input has been pressed, so a chord can't be cut short
+            if (chord.empty() && input.key == VK_ESCAPE) {
+                release_input = input;
+                state = STATE_RELEASE;
+                return;
+            }
+            if (chord.empty() && (input.key == VK_DELETE || input.key == VK_BACK)) {
+                save_failed = !bindings->set_return_chord(system.identifier, {});
+                release_input = input;
+                state = STATE_RELEASE;
+                return;
+            }
+            continue;
+        }
+        if (chord.empty() || input.joy == chord[0].joy) {
+            if (pressed.empty() || input.joy == pressed[0].joy) {
+                pressed.push_back(input);
+            }
+        }
+    }
+
+    if (pressed.size() > chord.size() && pressed.size() <= MAX_CHORD) {
+        chord = pressed;
+    }
+    else if (!chord.empty() && pressed.empty()) {
+        save_failed = !bindings->set_return_chord(system.identifier, chord);
+        state = STATE_BUTTONS;
+        return;
+    }
+
+    if (chord.empty()) {
+        listen_timer -= dt;
+        if (listen_timer <= 0.0) {
+            state = STATE_BUTTONS;
+        }
+    }
+}
+
+//a chord's inputs, named by the system's buttons they're bound to where they are
+std::string c_input_config::get_chord_name(const s_system &system, const std::vector<s_binding> &inputs)
+{
+    std::string name;
+    for (auto &input : inputs) {
+        std::string part;
+        for (auto &row : system.buttons) {
+            if (row.button == BUTTON_HOME_CHORD) {
+                continue;
+            }
+            auto binding = bindings->get(system.identifier, row.button);
+            if (binding.joy >= 0 && c_input_bindings::same_joy_input(binding, input)) {
+                part = row.label;
+                break;
+            }
+        }
+        if (part.empty()) {
+            part = get_joy_name(input);
+        }
+        name += (name.empty() ? "" : " + ") + part;
+    }
+    return name;
+}
+
+std::string c_input_config::get_chord_text(const s_system &system)
+{
+    auto saved = bindings->get_return_chord(system.identifier);
+    if (!saved) {
+        //shown even before start and select are on a joypad; draw_buttons dims it until they are
+        if (system.start_label.empty() || system.select_label.empty()) {
+            return "-";
+        }
+        return system.start_label + " + " + system.select_label;
+    }
+    return saved->empty() ? "None" : get_chord_name(system, *saved);
+}
+
+bool c_input_config::is_chord_held(const s_system &system)
+{
+    auto saved = bindings->get_return_chord(system.identifier);
+    if (!saved) {
+        //start and select, which the game always uses
+        return !system.start_label.empty() && !system.select_label.empty();
+    }
+    return !saved->empty() && std::ranges::all_of(*saved, [&](const s_binding &input) {
+        return bindings->uses_input(system.identifier, input);
+    });
 }
 
 //wraps only on a new press so that holding a direction stops at the ends of the list
@@ -503,13 +715,12 @@ std::string c_input_config::get_joy_name(const s_binding &binding)
     if (binding.joy < 0) {
         return "-";
     }
-    std::string name = "Joy " + std::to_string(binding.joy + 1) + " ";
     switch (binding.joy_type) {
         case c_input_handler::TYPE_AXIS: {
             static const char *axes[] = {"X", "Y", "Z"};
             int axis = binding.joy_value & 0xFF;
             signed char threshold = (binding.joy_value >> 8) & 0xFF;
-            return name + (axis < 3 ? axes[axis] : "?") + (threshold < 0 ? "-" : "+");
+            return std::string("Axis ") + (axis < 3 ? axes[axis] : "?") + (threshold < 0 ? "-" : "+");
         }
         case c_input_handler::TYPE_POV: {
             //name the direction closest to the center of the range
@@ -520,124 +731,204 @@ std::string c_input_config::get_joy_name(const s_binding &binding)
                 high += 36000;
             }
             int center = ((low + high) / 2) % 36000;
-            return name + "POV " + directions[((center + 4500) / 9000) % 4];
+            return std::string("POV ") + directions[((center + 4500) / 9000) % 4];
         }
         default:
-            return name + "Button " + std::to_string(binding.joy_value + 1);
+            return "Button " + std::to_string(binding.joy_value + 1);
     }
-}
-
-void c_input_config::load_fonts()
-{
-    struct s_fonts
-    {
-        c_font **font;
-        double scale;
-    };
-
-    s_fonts fonts[] = {
-        {&title_font, .08},
-        {&font, .05},
-        {&hint_font, .035},
-    };
-
-    for (auto f : fonts) {
-        delete *f.font;
-        *f.font = new c_font((int)(clientHeight * f.scale), "Calibri");
-    }
-}
-
-void c_input_config::draw_text(c_font *f, const std::string &text, double left, double right, double y,
-                               UINT format, s_color color)
-{
-    RECT r = {(LONG)(clientWidth * left), (LONG)(clientHeight * y), (LONG)(clientWidth * right), clientHeight};
-    f->draw(text.c_str(), r, format, color);
 }
 
 void c_input_config::draw()
 {
-    const s_color normal(1.0f, 1.0f, 1.0f, .8f);
-    const s_color highlight(1.0f, 0.0f, 0.0f, .8f);
-    const s_color hint(.46f, .46f, .46f, 1.0f);
-
     ID3D11DepthStencilState *depth_state;
     UINT oldref;
     d3dContext->OMGetDepthStencilState(&depth_state, &oldref);
 
-    std::string hint_text;
     if (state == STATE_SYSTEMS) {
-        draw_text(title_font, "Configure input", 0.0, 1.0, TITLE_Y, DT_CENTER, normal);
-        int end = system_scroll + VISIBLE_ROWS;
-        if (end > (int)systems.size()) {
-            end = (int)systems.size();
-        }
-        for (int i = system_scroll; i < end; i++) {
-            double y = LIST_Y + ROW_HEIGHT * (i - system_scroll);
-            draw_text(font, systems[i].label, 0.0, 1.0, y, DT_CENTER, i == selected_system ? highlight : normal);
-        }
-        hint_text = "Enter: select    Esc: back";
+        draw_systems();
     }
     else {
-        const double name_left = .12;
-        const double keyboard_left = .38;
-        const double joypad_left = .64;
-        const double joypad_right = .92;
-
-        auto &system = systems[selected_system];
-        int reset_row = (int)system.buttons.size();
-        draw_text(title_font, system.label, 0.0, 1.0, TITLE_Y, DT_CENTER, normal);
-        draw_text(hint_font, "Keyboard", keyboard_left, joypad_left, HEADER_Y, DT_CENTER, hint);
-        draw_text(hint_font, "Joypad", joypad_left, joypad_right, HEADER_Y, DT_CENTER, hint);
-
-        int end = button_scroll + VISIBLE_ROWS;
-        if (end > reset_row + 1) {
-            end = reset_row + 1;
-        }
-        for (int i = button_scroll; i < end; i++) {
-            double y = LIST_Y + ROW_HEIGHT * (i - button_scroll);
-            bool row_selected = i == selected_button;
-            if (i == reset_row) {
-                draw_text(font, confirm_reset ? "Press again to reset to defaults" : "Reset to defaults", name_left,
-                          joypad_right, y, DT_CENTER, row_selected ? highlight : normal);
-                continue;
-            }
-            auto &button = system.buttons[i];
-            auto binding = bindings->get(system.identifier, button.button);
-            std::string key_text = get_key_name(binding.key);
-            std::string joy_text = get_joy_name(binding);
-            if (row_selected && state == STATE_LISTEN) {
-                if (column == COLUMN_KEYBOARD) {
-                    key_text = "...";
-                }
-                else {
-                    joy_text = "...";
-                }
-            }
-            draw_text(font, button.label, name_left, keyboard_left, y, DT_LEFT, row_selected ? highlight : normal);
-            draw_text(font, key_text, keyboard_left, joypad_left, y, DT_CENTER,
-                      row_selected && column == COLUMN_KEYBOARD ? highlight : normal);
-            draw_text(font, joy_text, joypad_left, joypad_right, y, DT_CENTER,
-                      row_selected && column == COLUMN_JOYPAD ? highlight : normal);
-        }
-
-        if (state == STATE_LISTEN) {
-            int seconds = (int)std::ceil(listen_timer / 1000.0);
-            hint_text = std::string(column == COLUMN_KEYBOARD ? "Press a key" : "Press a joypad button or direction") +
-                        " for " + system.buttons[selected_button].label + "    Del: clear    Esc: cancel    (" +
-                        std::to_string(seconds) + ")";
-        }
-        else if (selected_button == reset_row) {
-            hint_text = "Enter: reset    Esc: back";
-        }
-        else {
-            hint_text = "Enter: assign    Left/Right: keyboard/joypad    Esc: back";
-        }
+        draw_buttons();
     }
-    if (save_failed) {
-        draw_text(hint_font, "Unable to save to nemulator.ini", 0.0, 1.0, ERROR_Y, DT_CENTER, highlight);
-    }
-    draw_text(hint_font, hint_text, 0.0, 1.0, HINT_Y, DT_CENTER, hint);
 
     d3dContext->OMSetDepthStencilState(depth_state, oldref);
     ReleaseCOM(depth_state);
+}
+
+void c_input_config::draw_systems()
+{
+    const ui::s_palette &p = ui::palette();
+    const UINT format = DT_VCENTER | DT_SINGLELINE;
+    std::string note = save_failed ? "Unable to save to nemulator.ini" : "";
+    int count = (std::min)(VISIBLE_ROWS, (int)systems.size());
+    auto l = panel.layout(SYSTEMS_WIDTH, true, true, count, !note.empty(), ROW_HEIGHT);
+    panel.draw_panel(l, "Settings", "Input");
+
+    for (int row = 0; row < count; row++) {
+        int i = system_scroll + row;
+        bool selected = i == selected_system;
+        panel.draw_row(l, row, selected);
+        RECT r = panel.row_rect(l, row);
+        r.left = l.content_left;
+        r.right = l.content_right;
+        panel.row_font->draw(systems[i].label.c_str(), r, format | DT_LEFT, selected ? p.row_focus_text : p.row_text);
+    }
+
+    if (!note.empty()) {
+        RECT r = {l.content_left, l.note_top, l.content_right, l.note_top + ui::px(20.0)};
+        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, p.note);
+    }
+    static const std::vector<ui::s_hint> hints = {{"Enter", "Select"}, {"Esc", "Back"}};
+    panel.draw_hints(l, hints);
+}
+
+void c_input_config::draw_buttons()
+{
+    using ui::px;
+    const ui::s_palette &p = ui::palette();
+    const UINT format = DT_VCENTER | DT_SINGLELINE;
+    auto &system = systems[selected_system];
+    int reset_row = (int)system.buttons.size();
+
+    bool chord_selected = selected_button < reset_row && system.buttons[selected_button].button == BUTTON_HOME_CHORD;
+    std::string note;
+    s_color note_color = p.note;
+    if (state == STATE_LISTEN) {
+        int seconds = (int)std::ceil(listen_timer / 1000.0);
+        note = std::string(column == COLUMN_KEYBOARD ? "Press a key" : "Press a joypad button or direction") +
+               " for " + system.buttons[selected_button].label + " (" + std::to_string(seconds) + ")";
+        note_color = p.text;
+    }
+    else if (state == STATE_LISTEN_CHORD) {
+        if (chord.empty()) {
+            int seconds = (int)std::ceil(listen_timer / 1000.0);
+            note = "Press a joypad button, or several together, then release (" + std::to_string(seconds) + ")";
+        }
+        else {
+            note = "Release to assign " + get_chord_name(system, chord);
+        }
+        note_color = p.text;
+    }
+    else if (save_failed) {
+        note = "Unable to save to nemulator.ini";
+    }
+    else if (selected_button < reset_row && (chord_selected || column == COLUMN_JOYPAD)) {
+        //the controller the selected assignment is on
+        int joy = -1;
+        if (chord_selected) {
+            auto saved = bindings->get_return_chord(system.identifier);
+            auto inputs = saved ? *saved : bindings->get_default_chord(system.identifier);
+            if (!inputs.empty()) {
+                joy = inputs[0].joy;
+            }
+        }
+        else {
+            joy = bindings->get(system.identifier, system.buttons[selected_button].button).joy;
+        }
+        if (joy >= 0) {
+            note = g_ih->get_controller_name(joy) + (g_ih->is_controller_connected(joy) ? "" : " (not connected)");
+        }
+        note_color = p.row_value;
+    }
+
+    int count = (std::min)(VISIBLE_ROWS, reset_row + 1);
+    //always leaves room for the note, so the panel doesn't change size as the selection moves
+    auto l = panel.layout(BUTTONS_WIDTH, true, true, count, true, ROW_HEIGHT, HEADINGS_HEIGHT);
+    panel.draw_panel(l, "Input", system.label);
+
+    int width = l.content_right - l.content_left;
+    int keyboard_left = l.content_left + (int)(width * KEYBOARD_LEFT);
+    int joypad_left = l.content_left + (int)(width * JOYPAD_LEFT);
+    int columns[2][2] = {{keyboard_left, joypad_left}, {joypad_left, l.content_right}};
+
+    RECT headings = {0, l.extra_top, 0, l.extra_top + px(HEADINGS_HEIGHT)};
+    const char *heading_labels[2] = {"Keyboard", "Joypad"};
+    for (int c = 0; c < 2; c++) {
+        headings.left = columns[c][0];
+        headings.right = columns[c][1];
+        panel.parent_font->draw(heading_labels[c], headings, DT_TOP | DT_CENTER | DT_SINGLELINE, p.row_value);
+    }
+
+    for (int row = 0; row < count; row++) {
+        int i = button_scroll + row;
+        bool selected = i == selected_button;
+        panel.draw_row(l, row, selected);
+        RECT r = panel.row_rect(l, row);
+        r.left = l.content_left;
+        r.right = l.content_right;
+        s_color label_color = selected ? p.row_focus_text : p.row_text;
+        if (i == reset_row) {
+            const char *label = confirm_reset ? "Press again to reset to defaults" : "Reset to defaults";
+            panel.row_font->draw(label, r, format | DT_LEFT, label_color);
+            continue;
+        }
+
+        auto &button = system.buttons[i];
+        RECT label_rect = r;
+        label_rect.right = keyboard_left;
+        panel.row_font->draw(button.label.c_str(), label_rect, format | DT_LEFT, label_color);
+
+        bool chord_row = button.button == BUTTON_HOME_CHORD;
+        //the default chord, waiting for start and select to be put on a joypad
+        bool chord_waiting = chord_row && !bindings->get_return_chord(system.identifier) &&
+                             bindings->get_default_chord(system.identifier).empty();
+        std::string texts[2];
+        if (chord_row) {
+            //joypad only; on the keyboard it's always Esc
+            texts[COLUMN_KEYBOARD] = "Esc";
+            texts[COLUMN_JOYPAD] = get_chord_text(system);
+        }
+        else {
+            auto binding = bindings->get(system.identifier, button.button);
+            texts[COLUMN_KEYBOARD] = get_key_name(binding.key);
+            texts[COLUMN_JOYPAD] = get_joy_name(binding);
+        }
+        for (int c = 0; c < 2; c++) {
+            RECT cell = {columns[c][0], r.top, columns[c][1], r.bottom};
+            bool cell_selected = selected && c == (chord_row ? (int)COLUMN_JOYPAD : column);
+            bool stopwatch = chord_row && c == COLUMN_JOYPAD && is_chord_held(system);
+            if (cell_selected && (state == STATE_LISTEN || state == STATE_LISTEN_CHORD)) {
+                texts[c] = "...";
+                stopwatch = false;
+            }
+            if (cell_selected) {
+                //the cell Enter assigns, on the accent color like the quick access menu's cursor
+                int center = (r.top + r.bottom) / 2;
+                int half = px(CELL_HEIGHT) / 2;
+                ui::draw_rect(cell.left + px(CELL_PADDING), center - half, cell.right - px(CELL_PADDING),
+                              center + half, px(p.pill_radius), p.accent);
+            }
+            s_color value_color = cell_selected ? p.on_accent : selected ? p.row_focus_value : p.row_value;
+            if (chord_waiting && c == COLUMN_JOYPAD && !cell_selected) {
+                value_color = p.text_disabled;
+            }
+            if (stopwatch) {
+                //centered together
+                int icon_width = panel.icon_font->measure(ui::stopwatch_icon);
+                int text_width = panel.value_font->measure(texts[c].c_str());
+                cell.left += (cell.right - cell.left - text_width - px(ICON_GAP) - icon_width) / 2;
+                panel.value_font->draw(texts[c].c_str(), cell, format | DT_LEFT, value_color);
+                cell.left += text_width + px(ICON_GAP);
+                panel.icon_font->draw(ui::stopwatch_icon, cell, format | DT_LEFT, value_color);
+            }
+            else {
+                panel.value_font->draw(texts[c].c_str(), cell, format | DT_CENTER, value_color);
+            }
+        }
+    }
+
+    if (!note.empty()) {
+        RECT r = {l.content_left, l.note_top, l.content_right, l.note_top + px(20.0)};
+        panel.note_font->draw(note.c_str(), r, format | DT_LEFT, note_color);
+    }
+
+    static const std::vector<ui::s_hint> listen_hints = {{"Del", "Clear"}, {"Esc", "Cancel"}};
+    static const std::vector<ui::s_hint> chord_hints = {{"Enter", "Assign"}, {"Esc", "Back"}};
+    static const std::vector<ui::s_hint> reset_hints = {{"Enter", "Reset"}, {"Esc", "Back"}};
+    static const std::vector<ui::s_hint> button_hints = {
+        {"Enter", "Assign"}, {"Left/Right", "Keyboard/joypad"}, {"Esc", "Back"}};
+    panel.draw_hints(l, state == STATE_LISTEN || state == STATE_LISTEN_CHORD ? listen_hints
+                        : selected_button == reset_row                     ? reset_hints
+                        : chord_selected                                   ? chord_hints
+                                                                           : button_hints);
 }

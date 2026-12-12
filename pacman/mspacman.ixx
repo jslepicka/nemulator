@@ -5,9 +5,10 @@ import pacman;
 
 namespace pacman
 {
-class c_mspacman : public c_pacman, register_class<system_registry, c_mspacman>
+class c_mspacman : public c_pacman
 {
   public:
+    static inline register_class<system_registry, c_mspacman> registration;
     static std::vector<s_system_info> get_registry_info()
     {
         return {

@@ -1,13 +1,12 @@
 module;
 #pragma once
-#pragma comment (lib, "winmm.lib")
 #include "windows.h"
-#include "mmsystem.h"
 
 export module input_handler;
 import nemulator.std;
 
 import nemulator.buttons;
+import controllers;
 
 export class c_input_handler
 {
@@ -64,19 +63,27 @@ public:
     struct s_binding
     {
         int key = 0;        //virtual key code, 0 = none
-        int joy = -1;       //joystick number, -1 = none
+        int joy = -1;       //controller index (see c_controllers), -1 = none
         int joy_type = TYPE_BUTTON;
         int joy_value = 0;  //button number, axis, or pov range, depending on joy_type
         bool operator==(const s_binding &) const = default;
     };
     s_binding get_binding(int button);
     void set_binding(int button, const s_binding &binding);
+    //joypad inputs (from bindings; keys are ignored) a button also responds to: any one of them presses it
+    void set_any_inputs(int button, const std::vector<s_binding> &inputs);
+    //joypad inputs that press a button only while they're all held, e.g., start+select.  Empty for none
+    void set_all_inputs(int button, const std::vector<s_binding> &inputs);
+    //whether a binding's joypad input (or key, if it has no joypad input) is active
+    bool is_active(const s_binding &input);
 
-    //while enabled, all joysticks are polled, not just the ones assigned to buttons
-    void enable_input_detection() { input_detection_enabled = 1; }
-    void disable_input_detection() { input_detection_enabled = 0; }
     //returns a binding for every key and joystick input that is currently active
     std::vector<s_binding> get_active_inputs();
+    //converts controller IDs, which are what's saved, to and from the indexes used in bindings
+    int get_controller_index(const std::string &id) { return controllers.get_index(id); }
+    const std::string &get_controller_id(int joy) { return controllers.get_id(joy); }
+    const std::string &get_controller_name(int joy) { return controllers.get_name(joy); }
+    bool is_controller_connected(int joy) { return controllers.is_connected(joy); }
     void set_pair(int button1, int button2)
     {
         pairs.push_back({button1, button2});
@@ -103,6 +110,8 @@ public:
         int turbo_enabled;
         int turbo_rate;
         int pair_mask;
+        std::vector<s_binding> any_inputs;
+        std::vector<s_binding> all_inputs;
     };
 
     struct s_pair
@@ -125,14 +134,9 @@ public:
     double repeat_rate_fast;
     double repeat_rate_extrafast;
 
-    JOYINFOEX joyInfoEx[8];
-    int joy_poll_result[8];
-    double joy_suppressed[8];
-    inline static const double JOY_SUPPRESSED_TIME = 2000.0; //if joystick polling fails, wait 2 seconds until trying again
-    unsigned char joymask;
+    c_controllers controllers;
     int repeat_mask;
     int extrafast_enabled;
-    int input_detection_enabled;
     int input_ignored;
 
     std::map<int, std::vector<int>> groups;

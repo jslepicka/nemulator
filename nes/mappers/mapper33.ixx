@@ -10,9 +10,10 @@ namespace nes
 
 //Bubble Bobble 2 (J)
 
-class c_mapper33 : public c_mapper, register_class<nes_mapper_registry, c_mapper33>
+class c_mapper33 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper33> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

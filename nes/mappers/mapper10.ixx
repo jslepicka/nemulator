@@ -7,9 +7,10 @@ import :mapper.mapper9;
 namespace nes
 {
 
-class c_mapper10 : public c_mapper9, register_class<nes_mapper_registry, c_mapper10>
+class c_mapper10 : public c_mapper9
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper10> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

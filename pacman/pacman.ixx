@@ -31,9 +31,10 @@ export enum class PACMAN_MODEL
     MSPACMAB
 };
 
-export class c_pacman : public c_system, register_class<system_registry, c_pacman>
+export class c_pacman : public c_system
 {
   public:
+    static inline register_class<system_registry, c_pacman> registration;
     static std::vector<s_system_info> get_registry_info()
     {
         return {

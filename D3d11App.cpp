@@ -22,6 +22,7 @@ module;
 #pragma comment(lib, "PowrProf.lib")
 #pragma comment(lib, "avrt.lib")
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "winmm.lib")
 
 #define ReleaseCOM(x) { if(x) { x->Release(); x = 0; } }
 

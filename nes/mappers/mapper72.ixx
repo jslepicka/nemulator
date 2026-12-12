@@ -12,9 +12,10 @@ namespace nes
 //Moero!! Juudou Warriors (J)
 //Moero!! Pro Tennis (J)
 
-class c_mapper72 : public c_mapper, register_class<nes_mapper_registry, c_mapper72>
+class c_mapper72 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper72> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

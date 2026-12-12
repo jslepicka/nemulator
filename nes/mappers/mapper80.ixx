@@ -8,9 +8,10 @@ import nemulator.std;
 namespace nes
 {
 
-class c_mapper80 : public c_mapper, register_class<nes_mapper_registry, c_mapper80>
+class c_mapper80 : public c_mapper
 {
   public:
+    static inline register_class<nes_mapper_registry, c_mapper80> registration;
     static std::vector<c_mapper::s_mapper_info> get_registry_info()
     {
         return {

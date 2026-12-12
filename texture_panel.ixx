@@ -54,7 +54,6 @@ public:
     static constexpr float tile_height = (1.0) * 2.0 + (tile_spacing * 2.0);
     static constexpr float tile_width = (4.0 / 3.0) * 2.0 + (tile_spacing * 2.0);
     int state;
-    bool dim;
     bool selectable;
     bool in_focus; //is this panel selected/does it have focus?
     int *get_valid_chars();
@@ -103,6 +102,12 @@ private:
     //int prevSelectedItem; //index to the previously selected item
 
     void DrawItem(c_item_container *item, int draw_border, float x, float y, float z, float c = 1.0f);
+
+    //the selected tile casts a shadow
+    void draw_shadow(c_item_container *item);
+    static constexpr double shadow_offset = 12.0; //design pixels (see ui::px) the shadow falls below the tile
+    static constexpr double shadow_softness = 44.0; //design pixels it fades over
+    static constexpr double shadow_alpha = 1.0; //black at its middle
 
     float scrollOffset;
     bool scroll_changed_page;

@@ -14,7 +14,7 @@ import nemulator.std;
 #ifdef PREVIEW_SHA
 std::string app_title = "nemulator " STRINGIFY(PREVIEW_SHA);
 #else
-std::string app_title = "nemulator 7.0";
+std::string app_title = "nemulator 7.1";
 #endif
 
 struct s_cpu_info

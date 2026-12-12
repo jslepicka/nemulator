@@ -25,6 +25,7 @@ import config;
 import texture_panel;
 import input_handler;
 import sound;
+import ui;
 
 export class c_nemulator :
     public c_task
@@ -73,6 +74,10 @@ private:
     double splash_timer;
     double splash_fade_timer;
     void configure_input();
+    void update_menu_inputs();
+    void update_return_triggers();
+    //set by update_return_triggers for the running game
+    bool return_chord_hold = false;
     void adjust_sharpness(float value);
     void set_sharpness(float value);
     void set_scanlines(bool enabled);
@@ -215,6 +220,10 @@ private:
     double title_scroll_offset; //pixels
     int title_overflow; //pixels of the title that don't fit between the margins
     static constexpr double title_margin = .05; //fraction of the client width on either side of the title
+    //the footer below the games: the title, then a line with the system name and key hints, centered
+    //together in the space between the games and the bottom of the screen
+    int wall_rows; //rows of games in the menu
+    int get_wall_bottom(); //client pixels
     static constexpr double title_scroll_delay = 2000.0; //ms
     static constexpr double title_scroll_speed = .10; //client widths per second
     static constexpr double title_scroll_min_duration = 500.0; //ms, so short scrolls don't look like a jump
@@ -244,9 +253,12 @@ private:
 
     ID3D11Texture2D *tex;
 
-    c_font *font1;
-    c_font *font2;
-    c_font *font3;
+    ui::c_user ui_user;
+    c_font *font1; //the selected game's title
+    c_font *font2; //the system name and key hints below it, and loading progress
+    c_font *font3; //the letter shown while scrolling fast
+    c_font *key_font; //the keys in the hints
+    c_font *splash_font;
 
     LARGE_INTEGER liFreq;
     LARGE_INTEGER liCurrent;

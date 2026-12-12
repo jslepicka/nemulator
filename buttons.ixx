@@ -49,12 +49,17 @@ export enum BUTTONS
     BUTTON_2C,
     BUTTON_VOLUME_UP,
     BUTTON_VOLUME_DOWN,
-    BUTTON_HOME,
     BUTTON_SCANLINES,
     BUTTON_MENU_UP,
     BUTTON_MENU_DOWN,
     BUTTON_MENU_LEFT,
     BUTTON_MENU_RIGHT,
+    //joypad inputs from every system's bindings, for menus (see c_input_bindings::get_menu_inputs)
+    BUTTON_MENU_OK,
+    BUTTON_MENU_BACK,
+    BUTTON_MENU_QAM,
+    //in a game, return to the menu with the system's joypad chord
+    BUTTON_HOME_CHORD,
     //generic button aliases
     BUTTON_UP,
     BUTTON_DOWN,

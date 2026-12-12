@@ -307,12 +307,15 @@
     <ClCompile Include="D3d11App.cpp" />
     <ClCompile Include="input_config.cpp" />
     <ClCompile Include="input_handler.cpp" />
+    <ClCompile Include="controllers.cpp" />
     <ClCompile Include="interpolate.ixx" />
     <ClCompile Include="vec.ixx" />
     <ClCompile Include="font.ixx" />
     <ClCompile Include="font.cpp" />
     <ClCompile Include="shader_pass.ixx" />
     <ClCompile Include="shader_pass.cpp" />
+    <ClCompile Include="ui.ixx" />
+    <ClCompile Include="ui.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="menu.cpp" />
     <ClCompile Include="nemulator.cpp" />
@@ -332,6 +335,7 @@
     <ClCompile Include="D3d11App.ixx" />
     <ClCompile Include="input_config.ixx" />
     <ClCompile Include="input_handler.ixx" />
+    <ClCompile Include="controllers.ixx" />
     <ClCompile Include="menu.ixx" />
     <ClCompile Include="nemulator.ixx" />
     <ClCompile Include="nsf_stats.ixx" />
@@ -506,6 +510,9 @@
     <FxCompile Include="shape_vs.hlsl" />
     <FxCompile Include="shape_triangle_ps.hlsl" />
     <FxCompile Include="shape_disk_ps.hlsl" />
+    <FxCompile Include="shape_rect_ps.hlsl" />
+    <FxCompile Include="blur_ps.hlsl" />
+    <FxCompile Include="glass_ps.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="nemulator.rc">
@@ -524,5 +531,6 @@
     <None Include=".github\workflows\build.yaml">
       <Filter>.github\workflows</Filter>
     </None>
+    <None Include="tile_constants.hlsli" />
   </ItemGroup>
 </Project>

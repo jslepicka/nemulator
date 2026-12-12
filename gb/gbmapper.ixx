@@ -83,9 +83,10 @@ export class mapper_registry : public c_class_registry<std::map<int, c_gbmapper:
     }
 };
 
-class c_mapper_none : public c_gbmapper, register_class<mapper_registry, c_mapper_none>
+class c_mapper_none : public c_gbmapper
 {
   public:
+    static inline register_class<mapper_registry, c_mapper_none> registration;
     static std::vector<c_gbmapper::s_mapper_info> get_registry_info()
     {
         return {

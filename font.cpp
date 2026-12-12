@@ -186,11 +186,13 @@ c_font::c_font(int height, const char *face, int weight)
     GetTextMetricsA(dc, &metrics);
     line_height = metrics.tmHeight;
     ascent = metrics.tmAscent;
+    internal_leading = metrics.tmInternalLeading;
 
     //several glyphs to a page, even for a font as tall as the letter shown while fast scrolling, where the page
     //has to be at least large enough for one
-    page_size = std::clamp((int)std::bit_ceil((unsigned)(std::max)(height, 1) * 4), 256, 2048);
-    page_size = (std::max)(page_size, (int)std::bit_ceil((unsigned)(std::max)(height, 1) * 2));
+    int pixel_height = (std::max)(line_height, 1);
+    page_size = std::clamp((int)std::bit_ceil((unsigned)pixel_height * 4), 256, 2048);
+    page_size = (std::max)(page_size, (int)std::bit_ceil((unsigned)pixel_height * 2));
 }
 
 c_font::~c_font()
@@ -206,23 +208,27 @@ c_font::~c_font()
     pipeline.drop();
 }
 
+std::wstring c_font::widen(const char *text)
+{
+    int length = (int)strlen(text);
+    std::wstring wide(MultiByteToWideChar(CP_ACP, 0, text, length, NULL, 0), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, text, length, wide.data(), (int)wide.size());
+    return wide;
+}
+
 //laid out with Uniscribe, whose kerning stops at spaces and punctuation, unlike GDI's GetCharacterPlacement.
 //trailing spaces take up no room.
-c_font::s_line c_font::layout_line(const char *text, int length)
+c_font::s_line c_font::layout_line(const wchar_t *text, int length)
 {
     s_line line = {{}, 0};
-    while (length > 0 && text[length - 1] == ' ')
+    while (length > 0 && text[length - 1] == L' ')
         length--;
     if (length == 0)
         return line;
 
-    int wide_length = MultiByteToWideChar(CP_ACP, 0, text, length, NULL, 0);
-    std::vector<wchar_t> wide(wide_length);
-    MultiByteToWideChar(CP_ACP, 0, text, length, wide.data(), wide_length);
-
-    std::vector<SCRIPT_ITEM> items(wide_length + 1);
+    std::vector<SCRIPT_ITEM> items(length + 1);
     int num_items = 0;
-    if (FAILED(ScriptItemize(wide.data(), wide_length, (int)items.size(), NULL, NULL, items.data(), &num_items)))
+    if (FAILED(ScriptItemize(text, length, (int)items.size(), NULL, NULL, items.data(), &num_items)))
         return line;
 
     std::vector<WORD> glyph_indices;
@@ -239,12 +245,12 @@ c_font::s_line c_font::layout_line(const char *text, int length)
         attributes.resize(max_glyphs);
         int num_glyphs = 0;
         SCRIPT_ANALYSIS &analysis = items[i].a;
-        HRESULT hr = ScriptShape(dc, &script_cache, wide.data() + start, run_length, max_glyphs, &analysis,
+        HRESULT hr = ScriptShape(dc, &script_cache, text + start, run_length, max_glyphs, &analysis,
                                  glyph_indices.data(), clusters.data(), attributes.data(), &num_glyphs);
         if (hr == USP_E_SCRIPT_NOT_IN_FONT) {
             //show whatever the font has for these characters
             analysis.eScript = SCRIPT_UNDEFINED;
-            hr = ScriptShape(dc, &script_cache, wide.data() + start, run_length, max_glyphs, &analysis, glyph_indices.data(),
+            hr = ScriptShape(dc, &script_cache, text + start, run_length, max_glyphs, &analysis, glyph_indices.data(),
                              clusters.data(), attributes.data(), &num_glyphs);
         }
         if (FAILED(hr))
@@ -263,16 +269,16 @@ c_font::s_line c_font::layout_line(const char *text, int length)
     return line;
 }
 
-std::vector<c_font::s_line> c_font::layout(const char *text, UINT format)
+std::vector<c_font::s_line> c_font::layout(const wchar_t *text, UINT format)
 {
     std::vector<s_line> lines;
     if (format & DT_SINGLELINE) {
-        lines.push_back(layout_line(text, (int)strlen(text)));
+        lines.push_back(layout_line(text, (int)wcslen(text)));
         return lines;
     }
     while (true) {
-        const char *end = strchr(text, '\n');
-        lines.push_back(layout_line(text, end ? (int)(end - text) : (int)strlen(text)));
+        const wchar_t *end = wcschr(text, L'\n');
+        lines.push_back(layout_line(text, end ? (int)(end - text) : (int)wcslen(text)));
         if (!end)
             return lines;
         text = end + 1;
@@ -280,6 +286,11 @@ std::vector<c_font::s_line> c_font::layout(const char *text, UINT format)
 }
 
 int c_font::measure(const char *text)
+{
+    return measure(widen(text).c_str());
+}
+
+int c_font::measure(const wchar_t *text)
 {
     int width = 0;
     for (auto &line : layout(text, 0))
@@ -369,6 +380,11 @@ const c_font::s_glyph &c_font::get_glyph(WORD index)
 }
 
 void c_font::draw(const char *text, const RECT &rect, UINT format, const s_color &color)
+{
+    draw(widen(text).c_str(), rect, format, color);
+}
+
+void c_font::draw(const wchar_t *text, const RECT &rect, UINT format, const s_color &color)
 {
     std::vector<s_line> lines = layout(text, format);
 

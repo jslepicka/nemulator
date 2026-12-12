@@ -13,9 +13,10 @@ import :psg;
 
 namespace tg16
 {
-export class c_tg16 : public c_system, register_class<system_registry, c_tg16>
+export class c_tg16 : public c_system
 {
   public:
+    static inline register_class<system_registry, c_tg16> registration;
     static std::vector<s_system_info> get_registry_info()
     {
         return {{.name = "NEC TurboGrafx-16",

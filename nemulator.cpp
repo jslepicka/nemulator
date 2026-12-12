@@ -48,6 +48,9 @@ c_nemulator::c_nemulator()
     font1 = 0;
     font2 = 0;
     font3 = 0;
+    key_font = 0;
+    splash_font = 0;
+    wall_rows = 0;
     max_fps = 60.0;
     for (int i = 0; i < fps_records; i++)
         fps_history[i] = 0.0;
@@ -110,6 +113,8 @@ c_nemulator::~c_nemulator()
     delete font1;
     delete font2;
     delete font3;
+    delete key_font;
+    delete splash_font;
     kill_threads();
     for (auto &game : gameList)
     {
@@ -119,22 +124,31 @@ c_nemulator::~c_nemulator()
 
 void c_nemulator::LoadFonts()
 {
+    //sizes are design pixels (see ui::px)
     struct s_fonts {
         c_font **font;
-        double scale;
-        unsigned int weight = 0;
+        const char *face;
+        double size;
     };
 
     s_fonts fonts[] = {
-        {&font1, .08},
-        {&font2, .04},
-        {&font3, .9, FW_SEMIBOLD}
+        {&font2, ui::text_face, 16.0},
+        {&key_font, ui::text_face, 14.0},
     };
 
     for (auto f : fonts) {
         delete *f.font;
-        *f.font = new c_font((int)(clientHeight * f.scale), "Calibri", f.weight);
+        *f.font = ui::make_font(f.face, f.size);
     }
+
+    //these are sized by the height of their line, as a fraction of the client height.  the title is as
+    //tall as it was before the menus were restyled
+    delete font1;
+    font1 = new c_font((int)(clientHeight * .08), ui::display_face, ui::display_weight);
+    delete font3;
+    font3 = new c_font((int)(clientHeight * .9), ui::display_face, ui::display_weight);
+    delete splash_font;
+    splash_font = new c_font((int)(clientHeight * .08), ui::display_face, ui::display_weight);
 }
 
 void c_nemulator::init(void *params)
@@ -207,6 +221,7 @@ void c_nemulator::Init()
         panel_columns = 3;
     int panel_rows = (int)((panel_columns-1) * c_texture_panel::tile_width / ((double)clientWidth/clientHeight) * .82 / c_texture_panel::tile_height); //not sure where .82 comes from...
 
+    wall_rows = panel_rows;
     mainPanel2 = std::make_unique<c_texture_panel>(panel_rows, panel_columns);
     mainPanel2->x = 0.0f;
     mainPanel2->y = 0.0f;
@@ -216,6 +231,11 @@ void c_nemulator::Init()
     mainPanel2->set_sharpness(sharpness);
     texturePanels[0] = mainPanel2.get();
     mainPanel2->scanlines = config->get_bool("scanlines", default_scanlines);
+
+    //drops down from the top of the menu for jumping to a letter or showing another system
+    qam = new c_qam();
+    qam->set_valid_chars(mainPanel2->get_valid_chars());
+    add_task(qam, NULL);
 
     QueryPerformanceFrequency(&liFreq);
 
@@ -322,7 +342,6 @@ static const s_button_default button_defaults[] =
         { BUTTON_VOLUME_UP,      "",        "",        VK_OEM_PLUS,            1 },
         { BUTTON_VOLUME_DOWN,    "",        "",        VK_OEM_MINUS,           1 },
 
-        { BUTTON_HOME,           "joy1",    "home",    VK_ESCAPE,              0 },
         { BUTTON_SCANLINES,      "",        "",        VK_F12,                 0 },
 
         //not configurable so the arrow keys always work in menus
@@ -330,6 +349,11 @@ static const s_button_default button_defaults[] =
         { BUTTON_MENU_DOWN,      "",        "",        VK_DOWN,                1 },
         { BUTTON_MENU_LEFT,      "",        "",        VK_LEFT,                1 },
         { BUTTON_MENU_RIGHT,     "",        "",        VK_RIGHT,               1 },
+        //joypad only; see update_menu_inputs and update_return_triggers
+        { BUTTON_MENU_OK,        "",        "",        0,                      0 },
+        { BUTTON_MENU_BACK,      "",        "",        0,                      0 },
+        { BUTTON_MENU_QAM,       "",        "",        0,                      0 },
+        { BUTTON_HOME_CHORD,     "",        "",        0,                      0 },
 };
 // clang-format on
 
@@ -368,16 +392,17 @@ void c_nemulator::configure_input()
         int d = key == "." ? default_key : config->get_int(key, default_key);
         g_ih->set_button_keymap(button, d);
         g_ih->set_repeat_mode(button, repeat_mode);
-        g_ih->set_button_joymap(button, config->get_int(joy_base, -1), config->get_int(joy_key, -1));
+        g_ih->set_button_joymap(button, g_ih->get_controller_index(config->get_string(joy_base, "none")),
+                                config->get_int(joy_key, -1));
         g_ih->set_button_type(button, config->get_int(joy_key + ".type", 0));
     }
 
-    g_ih->set_button_group(BUTTON_UP, {BUTTON_1UP, BUTTON_MENU_UP});
-    g_ih->set_button_group(BUTTON_DOWN, {BUTTON_1DOWN, BUTTON_MENU_DOWN});
-    g_ih->set_button_group(BUTTON_LEFT, {BUTTON_1LEFT, BUTTON_MENU_LEFT});
-    g_ih->set_button_group(BUTTON_RIGHT, {BUTTON_1RIGHT, BUTTON_MENU_RIGHT});
-    g_ih->set_button_group(BUTTON_CANCEL, {BUTTON_1B, BUTTON_ESCAPE});
-    g_ih->set_button_group(BUTTON_OK, {BUTTON_1A, BUTTON_1C, BUTTON_1START, BUTTON_RETURN});
+    g_ih->set_button_group(BUTTON_UP, {BUTTON_MENU_UP});
+    g_ih->set_button_group(BUTTON_DOWN, {BUTTON_MENU_DOWN});
+    g_ih->set_button_group(BUTTON_LEFT, {BUTTON_MENU_LEFT});
+    g_ih->set_button_group(BUTTON_RIGHT, {BUTTON_MENU_RIGHT});
+    g_ih->set_button_group(BUTTON_CANCEL, {BUTTON_MENU_BACK, BUTTON_ESCAPE});
+    g_ih->set_button_group(BUTTON_OK, {BUTTON_MENU_OK, BUTTON_RETURN});
 
     std::map<int, c_input_bindings::s_config_name> config_names;
     for (auto &b : button_defaults)
@@ -386,7 +411,39 @@ void c_nemulator::configure_input()
             config_names[b.button] = {b.config_base, b.config_name};
     }
     input_bindings.init(config_names);
+    update_menu_inputs();
+}
 
+//on the keyboard, menus use only the arrows, Enter and Esc; a game's keys (e.g., [ and ] for NES
+//select and start) do nothing there.  A joypad works in menus through every system's bindings (see
+//c_input_bindings::get_menu_inputs), with the running game's meanings first in its menu.  Call
+//whenever bindings change or a game starts or ends
+void c_nemulator::update_menu_inputs()
+{
+    std::string running;
+    if (inGame) {
+        running = ((c_system_container *)texturePanels[selectedPanel]->GetSelected())->get_input_identifier();
+    }
+    auto inputs = input_bindings.get_menu_inputs(running);
+    for (int button : {BUTTON_MENU_UP, BUTTON_MENU_DOWN, BUTTON_MENU_LEFT, BUTTON_MENU_RIGHT, BUTTON_MENU_OK,
+                       BUTTON_MENU_BACK, BUTTON_MENU_QAM}) {
+        g_ih->set_any_inputs(button, inputs[button]);
+    }
+}
+
+//how the running game returns to the menu with a joypad (the keyboard always uses Esc): the system's
+//chord, or player 1's start+select joypad inputs if it doesn't have one.  It's held for menu_delay if the
+//game uses all of its buttons
+void c_nemulator::update_return_triggers()
+{
+    c_system_container *g = (c_system_container *)texturePanels[selectedPanel]->GetSelected();
+    auto &identifier = g->get_input_identifier();
+    auto chord = input_bindings.get_return_chord(identifier);
+    std::vector<c_input_handler::s_binding> chord_inputs = chord ? *chord : input_bindings.get_default_chord(identifier);
+    return_chord_hold = std::ranges::all_of(chord_inputs, [&](const c_input_handler::s_binding &input) {
+        return input_bindings.uses_input(identifier, input);
+    });
+    g_ih->set_all_inputs(BUTTON_HOME_CHORD, chord_inputs);
 }
 
 //writes a config file with every setting at its default, documenting what each one does.  The rom paths
@@ -522,9 +579,10 @@ bool c_nemulator::write_default_config(const std::string &filename)
     f << R"ini(
 ;Joystick assignments
 ;
-;The device a player uses, numbered from 0.  Unassigned by default.
+;The controller a player uses, by its ID.  Unassigned by default.  To find a controller's ID, assign one of
+;its buttons in settings > input, then look for the .device line that's added at the end of this file.
 ;
-;joy1.joy = 0
+;joy1.joy = 057e-2007-0123456789ab
 ;
 ;Each button is then joy1.joy.<button>, with an optional .type:
 ;
@@ -548,7 +606,7 @@ bool c_nemulator::write_default_config(const std::string &filename)
 ;
 ;Xbox 360 controller (D-Pad)
 ;
-;joy1.joy = 0
+;joy1.joy = 045e-028e
 ;joy1.joy.left.type = 2
 ;joy1.joy.left = 0x7B0C57E4
 ;joy1.joy.right.type = 2
@@ -566,7 +624,7 @@ bool c_nemulator::write_default_config(const std::string &filename)
 ;
 ;Xbox 360 controller (Analog stick)
 ;
-;joy1.joy = 0
+;joy1.joy = 045e-028e
 ;joy1.joy.left.type = 1
 ;joy1.joy.left = 0xDF00
 ;joy1.joy.right.type = 1
@@ -601,7 +659,7 @@ bool c_nemulator::write_default_config(const std::string &filename)
 ;settings, which the menu never changes.  Resetting a system to defaults removes its lines.
 ;
 ;nes.joy1.a = 0x4B            keyboard key, 0 = none
-;nes.joy1.joy.a.device = 0    joystick number, -1 = none
+;nes.joy1.joy.a.device = 057e-2007-0123456789ab    controller ID, or none
 ;nes.joy1.joy.a.type = 0      joystick mapping type and value, as described above
 ;nes.joy1.joy.a = 2
 )ini";
@@ -870,8 +928,6 @@ void c_nemulator::handle_button_menu_cancel(s_button_handler_params *params)
 
 void c_nemulator::show_quit_menu(int selected)
 {
-    for (int i = 0; i < num_texture_panels; i++)
-        texturePanels[i]->dim = true;
     c_menu::s_menu_items mi;
 
     const char* m[] = { "Exit nemulator", "Settings", "Suspend computer" };
@@ -889,6 +945,7 @@ void c_nemulator::show_settings_menu(int selected)
     mi.num_items = 4;
     mi.items = (char**)m;
     mi.selected = selected;
+    mi.title = "Settings";
     add_task(new c_menu(), (void*)&mi);
     menu = MENU_SETTINGS;
 }
@@ -896,13 +953,6 @@ void c_nemulator::show_settings_menu(int selected)
 void c_nemulator::show_display_menu()
 {
     display_settings_at_open = {sharpness, mainPanel2->scanlines, D3d11App::is_fullscreen()};
-
-    //in a game, leave it undimmed so changes can be seen as they're made
-    if (settings_in_game)
-    {
-        for (int i = 0; i < num_texture_panels; i++)
-            texturePanels[i]->dim = false;
-    }
 
     c_options_menu::s_params p = {
         .title = "Display",
@@ -912,6 +962,7 @@ void c_nemulator::show_display_menu()
                 .get_value = [this]() { return format_sharpness(sharpness); },
                 .change = [this](int direction) { set_sharpness(sharpness + direction * sharpness_step); },
                 .repeat = true,
+                .get_fraction = [this]() { return (double)sharpness; },
             },
             {
                 .label = "Scanlines",
@@ -936,7 +987,7 @@ void c_nemulator::show_display_menu()
                 .confirm_label = "Press again to reset to defaults",
             },
         },
-        .shadow = settings_in_game,
+        .parent = "Settings",
     };
     add_task(new c_options_menu(), &p);
     menu = MENU_DISPLAY;
@@ -1008,6 +1059,7 @@ void c_nemulator::show_general_menu()
             }
             return "";
         },
+        .parent = "Settings",
     };
     add_task(new c_options_menu(), &p);
     menu = MENU_GENERAL;
@@ -1064,6 +1116,8 @@ void c_nemulator::show_system_menu(int selected)
     mi.num_items = (int)m.size();
     mi.items = (char **)m.data();
     mi.selected = selected;
+    mi.title = "System";
+    mi.parent = "Settings";
     add_task(new c_menu(), (void *)&mi);
     menu = MENU_SYSTEM;
 }
@@ -1075,6 +1129,7 @@ void c_nemulator::show_system_options_menu()
 
     c_options_menu::s_params p = {
         .title = settings.name,
+        .parent = "System",
     };
     if (settings.has_sprite_limit)
     {
@@ -1173,8 +1228,9 @@ void c_nemulator::handle_button_turbo(s_button_handler_params* params)
 
 void c_nemulator::handle_button_leave_game(s_button_handler_params* params)
 {
-    g_ih->ack_button(BUTTON_1START);
-    g_ih->ack_button(BUTTON_1SELECT);
+    for (int button : {BUTTON_MENU_OK, BUTTON_MENU_BACK, BUTTON_MENU_QAM, BUTTON_HOME_CHORD}) {
+        g_ih->ack_button(button);
+    }
     show_ingame_menu();
     paused = true;
 }
@@ -1182,8 +1238,6 @@ void c_nemulator::handle_button_leave_game(s_button_handler_params* params)
 void c_nemulator::show_ingame_menu(int selected_action)
 {
     c_system_container *g = (c_system_container *)texturePanels[selectedPanel]->GetSelected();
-    for (int i = 0; i < num_texture_panels; i++)
-        texturePanels[i]->dim = true;
 
     ingame_menu_actions = {INGAME_RESUME, INGAME_RESET, INGAME_SETTINGS, INGAME_RETURN_TO_MENU};
     if (g->get_system_name() == "Nintendo FDS")
@@ -1248,10 +1302,10 @@ const c_nemulator::s_button_handler c_nemulator::button_handlers[] =
     { SCOPE::IN_MENU, {BUTTON_DOWN}, false, RESULT_DOWN_OR_REPEAT, &c_nemulator::handle_button_menu_down },
     { SCOPE::IN_MENU | SCOPE::NO_GAMES_LOADED, {BUTTON_CANCEL}, false, RESULT_DOWN_OR_REPEAT, &c_nemulator::handle_button_menu_cancel },
     { SCOPE::IN_MENU, {BUTTON_OK}, true, RESULT_DOWN_OR_REPEAT, &c_nemulator::handle_button_menu_ok },
-    { SCOPE::IN_MENU, {BUTTON_1SELECT}, true, RESULT_DOWN, &c_nemulator::handle_button_show_qam },
+    { SCOPE::IN_MENU, {BUTTON_MENU_QAM}, true, RESULT_DOWN, &c_nemulator::handle_button_show_qam },
     { SCOPE::IN_GAME, {BUTTON_1A_TURBO, BUTTON_1B_TURBO, BUTTON_1C_TURBO, BUTTON_2A_TURBO, BUTTON_2B_TURBO, BUTTON_2C_TURBO}, false, RESULT_DOWN, &c_nemulator::handle_button_turbo },
-    //home defaults to Esc; Esc still cancels menus through BUTTON_CANCEL either way
-    { SCOPE::IN_GAME, {BUTTON_HOME}, false, RESULT_DOWN, &c_nemulator::handle_button_leave_game },
+    //Esc is the keyboard's only way back; a joypad uses the system's chord (update_return_triggers)
+    { SCOPE::IN_GAME, {BUTTON_ESCAPE}, false, RESULT_DOWN, &c_nemulator::handle_button_leave_game },
     { SCOPE::IN_GAME, {BUTTON_SWITCH_DISK}, true, RESULT_DOWN, &c_nemulator::handle_button_switch_disk },
 };
 
@@ -1303,26 +1357,24 @@ void c_nemulator::ProcessInput(double dt)
 
     check_handlers();
 
-    //check start+select after button check.  If ESC is pressed at the same time,
+    //check the chord that returns to the menu after the handlers.  If Esc is pressed at the same time,
     //handle_button_leave_game() will have already been called and ack'd these buttons,
     //so there is no chance of that function running twice in the same frame.
-    if (g_ih->get_hold_time(BUTTON_1START) >= menu_delay && g_ih->get_hold_time(BUTTON_1SELECT) >= menu_delay) {
-        handle_button_leave_game(NULL); //params not used
+    if (inGame) {
+        auto held = [&](int button) {
+            return (g_ih->get_result(button) & (c_input_handler::RESULT_DOWN | c_input_handler::RESULT_DEPRESSED)) &&
+                   g_ih->get_hold_time(button) >= menu_delay;
+        };
+        bool chord = return_chord_hold ? held(BUTTON_HOME_CHORD)
+                                       : (g_ih->get_result(BUTTON_HOME_CHORD) & c_input_handler::RESULT_DOWN) != 0;
+        if (chord) {
+            handle_button_leave_game(NULL); //params not used
+        }
     }
 }
 
 void c_nemulator::show_qam()
 {
-    if (qam == NULL)
-    {
-        qam = new c_qam();
-        qam->set_valid_chars(texturePanels[selectedPanel]->get_valid_chars());
-        add_task(qam, NULL);
-
-    }
-    for (int i = 0; i < num_texture_panels; i++)
-        texturePanels[i]->dim = true;
-
     qam->set_char(texturePanels[selectedPanel]->GetSelected()->get_description().c_str()[0]);
     qam->set_systems(system_filters, system_filter);
 
@@ -1336,6 +1388,7 @@ void c_nemulator::set_system_filter(int filter)
     system_filter = filter;
     mainPanel2->clear();
     add_games_to_panel();
+    qam->set_systems(system_filters, system_filter);
 }
 
 void c_nemulator::add_games_to_panel()
@@ -1383,6 +1436,7 @@ void c_nemulator::leave_game()
     }
     c_system_container* g = (c_system_container*)texturePanels[selectedPanel]->GetSelected();
     input_bindings.restore(g->get_input_identifier());
+    update_menu_inputs();
     D3d11App::set_frame_rate(60.0); //the menu runs at 60Hz
     if (g->is_nes)
     {
@@ -1406,6 +1460,8 @@ void c_nemulator::start_game()
         sound->set_num_channels(g->get_num_sound_channels());
         D3d11App::set_frame_rate(g->get_frame_rate());
         inGame = true;
+        update_menu_inputs();
+        update_return_triggers();
         update_audio_stream();
         n->enable_mixer();
         for (int i = 0; i < num_texture_panels; i++)
@@ -1458,11 +1514,6 @@ int c_nemulator::update(double dt, int child_result, void *params)
             {
                 menu = 0;
             }
-            if (menu == 0)
-            {
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
-            }
             break;
         case MENU_QUIT:
             if (child_result == c_task::TASK_RESULT_RETURN)
@@ -1493,17 +1544,11 @@ int c_nemulator::update(double dt, int child_result, void *params)
                     break;
                 }
                 if (menu == MENU_QUIT)
-                {
                     menu = 0;
-                    for (int i = 0; i < num_texture_panels; i++)
-                        texturePanels[i]->dim = false;
-                }
             }
             else if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 menu = 0;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
             }
             break;
         case MENU_SETTINGS:
@@ -1536,6 +1581,9 @@ int c_nemulator::update(double dt, int child_result, void *params)
             }
             break;
         case MENU_INPUT_CONFIG:
+            //joypad assignments work in the menu as soon as they're made
+            if (input_bindings.take_changed())
+                update_menu_inputs();
             if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 if (settings_in_game)
@@ -1543,6 +1591,7 @@ int c_nemulator::update(double dt, int child_result, void *params)
                     //pick up any changes to the current game's buttons
                     c_system_container *g = (c_system_container *)texturePanels[selectedPanel]->GetSelected();
                     input_bindings.apply(g->get_input_identifier());
+                    update_return_triggers();
                 }
                 //back to the settings menu
                 show_settings_menu(1); //input
@@ -1552,9 +1601,7 @@ int c_nemulator::update(double dt, int child_result, void *params)
             if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 save_display_settings();
-                //back to the settings menu, dimming the game again if it was left undimmed
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = true;
+                //back to the settings menu
                 show_settings_menu(2); //display
             }
             break;
@@ -1599,14 +1646,10 @@ int c_nemulator::update(double dt, int child_result, void *params)
                     break;
                 }
                 menu = 0;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
             } 
             else if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 menu = 0;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
             }
             break;
         case MENU_INGAME:
@@ -1638,16 +1681,12 @@ int c_nemulator::update(double dt, int child_result, void *params)
                     handle_button_switch_disk(nullptr);
                     break;
                 }
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
                 paused = false;
                 menu = 0;
             }
             else if (child_result == c_task::TASK_RESULT_CANCEL)
             {
                 paused = false;
-                for (int i = 0; i < num_texture_panels; i++)
-                    texturePanels[i]->dim = false;
                 menu = 0;
             }
             break;
@@ -1782,6 +1821,19 @@ void c_nemulator::UpdateScene(double dt)
 
     update_title_scroll(dt);
 
+    //the quick access menu marks the selected game's letter.  while it's closed, a tab at the top of the menu
+    //shows it's there, and which system is being shown
+    {
+        auto panel = texturePanels[selectedPanel];
+        bool has_games = panel->get_num_items() > 0;
+        if (has_games)
+            qam->set_current_char(panel->GetSelected()->get_description().c_str()[0]);
+        bool show_tab = has_games && !inGame && (menu == 0 || menu == MENU_QAM) &&
+                        (panel->state == c_texture_panel::STATE_MENU || panel->state == c_texture_panel::STATE_SCROLLING);
+        std::string label = system_filter < (int)system_filters.size() ? ui::short_system_name(system_filters[system_filter]) : "";
+        qam->set_tab(show_tab, label);
+    }
+
     static int framesDrawn = 0;
     framesDrawn++;
 
@@ -1880,6 +1932,16 @@ void c_nemulator::DrawText(c_font *font, float x, float y, std::string text, s_c
     d3dContext->OMSetDepthStencilState(state, oldref);
 }
 
+//where the bottom row of games ends on the screen
+int c_nemulator::get_wall_bottom()
+{
+    float bottom = (float)(-(wall_rows - 1) * c_texture_panel::tile_height - 1.0);
+    DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+        DirectX::XMVectorSet(eye_x, bottom, 0.0f, 1.0f), 0.0f, 0.0f, (float)clientWidth, (float)clientHeight, 0.0f,
+        1.0f, DirectX::XMLoadFloat4x4(&matrixProj), DirectX::XMLoadFloat4x4(&matrixView), DirectX::XMMatrixIdentity());
+    return std::clamp((int)DirectX::XMVectorGetY(projected), 0, clientHeight);
+}
+
 void c_nemulator::update_title_scroll(double dt)
 {
     if (inGame || texturePanels[selectedPanel]->get_num_items() == 0)
@@ -1952,7 +2014,7 @@ void c_nemulator::DrawScene()
         ID3D11DepthStencilState *state;
         int oldref;
         d3dContext->OMGetDepthStencilState(&state, (UINT *)&oldref);
-        font1->draw("nemulator", r, DT_CENTER | DT_VCENTER, s_color(1.0f, 1.0f, 1.0f, (float)alpha));
+        splash_font->draw("nemulator", r, DT_CENTER | DT_VCENTER, s_color(1.0f, 1.0f, 1.0f, (float)alpha));
         if (!loaded && preload && rom_count)
         {
             RECT r2 = {0, 0, clientWidth, (long)(clientHeight * 1.95)};
@@ -1970,14 +2032,36 @@ void c_nemulator::DrawScene()
         for (int i = 0; i < num_texture_panels; i++)
             texturePanels[i]->Draw();
 
-        //hide the title behind any open menu
-        if ((texturePanels[selectedPanel]->state == c_texture_panel::STATE_MENU || texturePanels[selectedPanel]->state == c_texture_panel::STATE_SCROLLING) &&
-            !menu)
+        //the title stays behind an open menu, but the key hints don't, since the keys do something else there
+        if (texturePanels[selectedPanel]->state == c_texture_panel::STATE_MENU || texturePanels[selectedPanel]->state == c_texture_panel::STATE_SCROLLING)
         {
-            double dim = mainPanel2->dim ? .25 : 1.0;
-            DrawText(font1, (float)(title_margin - title_scroll_offset / clientWidth), .85f, g->title, s_color((float)(1.0f * dim), 0.0f, 0.0f, 1.0f));
-            DrawText(font2, .0525f, .925f, g->get_system_name(),
-                     s_color((float)(.22f * dim), (float)(.22f * dim), (float)(.22f * dim), 1.0f));
+            const ui::s_palette &p = ui::palette();
+            int wall_bottom = get_wall_bottom();
+            int title_height = font1->get_line_height();
+            int line_height = font2->get_line_height();
+            //centered by what shows: the title's line starts with room for accents above the capitals
+            int title_leading = font1->get_internal_leading();
+            int footer_top =
+                wall_bottom + (clientHeight - wall_bottom - (title_height - title_leading) - line_height) / 2 - title_leading;
+            DrawText(font1, (float)(title_margin - title_scroll_offset / clientWidth), (float)footer_top / clientHeight,
+                     g->title, p.text);
+
+            ID3D11DepthStencilState *depth_state;
+            UINT oldref;
+            d3dContext->OMGetDepthStencilState(&depth_state, &oldref);
+            int left = (int)(clientWidth * title_margin);
+            int right = clientWidth - left;
+            int line_center = footer_top + title_height + line_height / 2;
+            RECT r = {left, line_center - line_height / 2, right, line_center - line_height / 2 + line_height};
+            font2->draw(g->get_system_name().c_str(), r, DT_LEFT | DT_SINGLELINE, p.text_muted);
+            if (!menu)
+            {
+                static const std::vector<ui::s_hint> hints = {{"Enter", "Play"}, {"Esc", "Menu"}};
+                int hints_width = ui::measure_hints(key_font, font2, hints);
+                ui::draw_hints(key_font, font2, hints, right - hints_width, line_center);
+            }
+            d3dContext->OMSetDepthStencilState(depth_state, oldref);
+            ReleaseCOM(depth_state);
         }
 
         if (!inGame && !menu && (fastscroll || scroll_fade_timer > 0.0))

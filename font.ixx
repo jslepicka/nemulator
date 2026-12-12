@@ -11,7 +11,8 @@ import vec;
 export class c_font
 {
   public:
-    //height and weight are as in CreateFont
+    //height and weight are as in CreateFont: a negative height is the size of the characters (like a font
+    //size in points or css pixels), a positive one the height of the line they sit in
     c_font(int height, const char *face, int weight = 0);
     ~c_font();
     c_font(const c_font &) = delete;
@@ -23,6 +24,13 @@ export class c_font
     void draw(const char *text, const RECT &rect, UINT format, const s_color &color);
     //the width in pixels of the widest line
     int measure(const char *text);
+    //the same, for characters that aren't in the ansi code page, such as an icon font's
+    void draw(const wchar_t *text, const RECT &rect, UINT format, const s_color &color);
+    int measure(const wchar_t *text);
+    int get_line_height() const { return line_height; }
+    int get_ascent() const { return ascent; }
+    //the room at the top of the line for accents, above capital letters
+    int get_internal_leading() const { return internal_leading; }
 
   private:
     struct s_placed_glyph
@@ -54,8 +62,9 @@ export class c_font
         int shelf_height;
     };
 
-    s_line layout_line(const char *text, int length);
-    std::vector<s_line> layout(const char *text, UINT format);
+    static std::wstring widen(const char *text);
+    s_line layout_line(const wchar_t *text, int length);
+    std::vector<s_line> layout(const wchar_t *text, UINT format);
     const s_glyph &get_glyph(WORD index);
     bool place_in_page(int width, int height, int &page, int &x, int &y);
 
@@ -65,6 +74,7 @@ export class c_font
     SCRIPT_CACHE script_cache;
     int line_height;
     int ascent;
+    int internal_leading;
     int page_size;
     std::unordered_map<WORD, s_glyph> glyphs;
     std::vector<s_page> pages;
