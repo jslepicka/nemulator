@@ -2265,7 +2265,10 @@ void c_nemulator::LoadGames()
         if (std::find(system_filters.begin(), system_filters.end(), game->get_system_name()) == system_filters.end())
             system_filters.push_back(game->get_system_name());
     }
-    std::sort(system_filters.begin() + 1, system_filters.end());
+    //by the names the tabs show, which leave out the maker
+    std::sort(system_filters.begin() + 1, system_filters.end(), [](const std::string &a, const std::string &b) {
+        return ui::short_system_name(a) < ui::short_system_name(b);
+    });
 
     add_games_to_panel();
     loaded = 1;
