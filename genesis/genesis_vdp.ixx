@@ -749,7 +749,12 @@ export class c_vdp
                 if (line < 224) {
                     draw_scanline();
                 }
-                if (line <= 224) {
+                //the counter is clocked at the end of the line before line 0 (261) through the end of line 223,
+                //and reloaded on every other line.  outrun's scroll splits are a line late without this.
+                //
+                //comix zone shows a stray line at the top of the screen while the title scrolls in.  that's
+                //correct; it's visible on hardware: https://www.youtube.com/shorts/6k-4Tl4vjSg
+                if (line < 224 || line == 261) {
                     if (--hint_counter == 0xFF) {
                         if (reg[0x00] & 0x10) {
                             asserting_hblank = 1;
@@ -758,12 +763,12 @@ export class c_vdp
                         }
                     }
                 }
+                else {
+                    hint_counter = reg[0x0A];
+                }
                 line++;
                 if (line == 224) {
                     status.vblank = 1;
-                }
-                if (line > 223) {
-                    hint_counter = reg[0x0A];
                 }
                 if (line == 262) {
                     line = 0;
